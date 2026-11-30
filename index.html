@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#171731" />
-  <title>솔바람 노지 — 잔잔한 노지캠핑 시뮬레이션</title>
+  <title>솔바람 노지 — 2.5D 리얼 노지캠핑 &amp; 라이프 시뮬레이션</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- 2.5D 쿼터뷰 메인 캔버스 -->
+  <!-- 2.5D 클로즈업 메인 캔버스 -->
   <canvas id="game-canvas"></canvas>
 
   <!-- Weekend Embers 감성 픽셀 애니메이션 타이틀 화면 -->
@@ -32,7 +32,7 @@
     </section>
   </div>
 
-  <!-- 중환자실(ICU) 입원 시네마틱 오버레이 (멧돼지/곰 회피 실패 시 발동!) -->
+  <!-- 중환자실(ICU) 입원 시네마틱 오버레이 -->
   <div id="icu-overlay" class="hidden">
     <div class="icu-card">
       <div class="icu-header-badge">🚑 응급 후송 · 집중치료실(ICU) 입원</div>
@@ -45,12 +45,29 @@
     </div>
   </div>
 
+  <!-- 자작나무 숲 노지 스몰웨딩 결혼 이벤트 오버레이 (호감도 100% 달성 시!) -->
+  <div id="wedding-overlay" class="hidden">
+    <div class="icu-card wedding-card">
+      <div class="wedding-header-badge">💍 자작나무 숲 별빛 스몰웨딩</div>
+      <div class="icu-canvas-frame wedding-frame">
+        <canvas id="wedding-canvas" width="480" height="270"></canvas>
+      </div>
+      <h2>한서연 님과 평생의 캠핑 반려자가 되었습니다!</h2>
+      <p class="wedding-desc">
+        가랜드 불빛과 모닥불 온기 아래 두 사람이 부부의 연을 맺었습니다.<br />
+        이웃 캠퍼들의 축하 선물로 <strong>[노르디스크 아스가르드 12.6 벨텐트]</strong>와 <strong>[펜들턴 나바호 스킨]</strong>을 받았습니다!<br />
+        이제 귀여운 아이 <strong>[하늘이]</strong>와 함께 캠핑을 가르쳐주는 가족 미션도 시작할 수 있습니다.
+      </p>
+      <button id="btn-wedding-finish" class="btn-primary-large">🥂 축복 속에 가족 노지캠핑 이어가기</button>
+    </div>
+  </div>
+
   <!-- 상단 HUD -->
   <header id="top-hud">
     <div class="hud-box hud-left">
       <div>
         <div id="hud-spot-name">홍천 소나무 자갈강변</div>
-        <div id="hud-env-line">가을 1일차 · 17:30 · ☀️ 맑음 (16°C)</div>
+        <div id="hud-env-line">가을 1일차 · 05:51 · ☀️ 맑음 · 🌫️물안개 (16°C)</div>
       </div>
       <button id="btn-time-speed" class="btn-hud" title="시간 흐름 속도 변경">⏳ 잔잔 1x</button>
     </div>
@@ -72,18 +89,19 @@
       </div>
       <div class="currency-pills">
         <span id="hud-level" class="pill" title="캠퍼 레벨">Lv.1</span>
-        <span class="pill" title="평온 포인트">✨ <span id="hud-points">35 P</span></span>
+        <span class="pill" title="평온 포인트">✨ <span id="hud-points">45 P</span></span>
         <span class="pill" title="자연 친화도">🌱 <span id="hud-harmony">5</span></span>
+        <button id="hud-family-pill" class="pill pill-btn" data-modal="heroine" title="한서연 호감도 및 가족 캠핑 미션">💛 서연 0%</button>
         <span id="hud-flow-badge" class="pill flow">✨ 충만한 야영</span>
       </div>
     </div>
 
     <div class="hud-right">
-      <button id="btn-flashlight" class="btn-hud" title="어두운 밤길을 마우스 방향으로 비추는 후레쉬 (단축키 F · 지프차에서 충전)">🔦 후레쉬 OFF (100%) [F]</button>
+      <button id="btn-flashlight" class="btn-hud" title="어두운 밤길을 비추는 오라이트 후레쉬 (단축키 F · 지프차에서 충전)">🔦 후레쉬 OFF (100%) [F]</button>
       <button id="btn-auto-cozy" class="btn-hud" title="방치 힐링 모드">🤖 유유자적</button>
       <button id="btn-mixer" class="btn-hud" title="자연 ASMR 사운드 믹서">🎧 ASMR</button>
       <button id="btn-zen" class="btn-hud" title="UI를 숨기고 불멍 감상 (단축키 Z)">🧘 불멍모드</button>
-      <button class="btn-hud" data-modal="settings" title="야간 이벤트 테스트 및 세이브">⚙️</button>
+      <button class="btn-hud" data-modal="settings" title="시간대·이벤트 체험 및 세이브">⚙️</button>
     </div>
   </header>
 
@@ -144,12 +162,6 @@
     <div id="joystick-knob"></div>
   </div>
 
-  <!-- 우측 하단 줌 버튼 -->
-  <div id="zoom-controls">
-    <button id="btn-zoom-in" class="btn-zoom" title="확대">+</button>
-    <button id="btn-zoom-out" class="btn-zoom" title="축소">−</button>
-  </div>
-
   <!-- 불멍 감상 모드 종료 버튼 -->
   <button id="btn-zen-exit">🧘 불멍 감상 마치기 [Z]</button>
 
@@ -159,10 +171,11 @@
     <div class="dock-bar">
       <button class="dock-btn" data-modal="bag">🎒 배낭·장작 [1]</button>
       <button class="dock-btn" data-modal="cook">🍳 요리·커피 [2]</button>
-      <button class="dock-btn" data-modal="gear">⛺ 사이트·기어 [3]</button>
+      <button class="dock-btn" data-modal="gear">⛺ 기어·스킨 [3]</button>
       <button class="dock-btn" data-modal="map">🗺️ 전국 노지 [4]</button>
       <button class="dock-btn" data-modal="stars">🌌 별자리 [5]</button>
       <button class="dock-btn" data-modal="compendium">📖 일지·도감 [6]</button>
+      <button class="dock-btn dock-btn-heart" data-modal="heroine">💕 인연·가족 [7]</button>
     </div>
   </nav>
 

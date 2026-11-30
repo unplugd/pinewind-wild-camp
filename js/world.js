@@ -1,13 +1,13 @@
 // ============================================================================
-// 솔바람 노지 (Pinewind Wild Camp) - World Simulation, Threats, NPCs & State
+// 솔바람 노지 (Pinewind Wild Camp) - 2.5D DNF-Scale World, Romance & Family Sim
 // ============================================================================
 (function () {
   'use strict';
 
   const SAVE_KEY = 'pinewind_noji_save_v1';
-  const WORLD_W = 1800;
-  const WORLD_H = 1300;
-  const CAMP_CENTER = { x: 880, y: 610 };
+  const WORLD_W = 2800;
+  const WORLD_H = 1850;
+  const CAMP_CENTER = { x: 1420, y: 920 };
 
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -32,10 +32,10 @@
     constructor() {
       this.width = WORLD_W;
       this.height = WORLD_H;
+      this.campCenter = CAMP_CENTER;
       this.state = this._createDefaultState();
 
-      // 런타임 전용 월드 오브젝트
-      this.jeep = { x: CAMP_CENTER.x - 165, y: CAMP_CENTER.y + 18 };
+      this.jeep = { x: CAMP_CENTER.x - 290, y: CAMP_CENTER.y + 28 };
       this.trees = [];
       this.rocks = [];
       this.forageNodes = [];
@@ -44,22 +44,23 @@
       this.floatingTexts = [];
       this.footprints = [];
 
-      // 야간 맹수 습격 미션 상태 (멧돼지 / 반달가슴곰)
+      // 동행 중인 히로인 서연 & 아이 하늘이 런타임 엔티티
+      this.seoyeonEntity = null;
+      this.childEntity = null;
+
+      // 야간 맹수 습격 미션
       this.threat = null;
       this.axeSwingTimer = 0;
       this.hurtFlashTimer = 0;
       this.screenShake = 0;
 
-      // 중환자실(ICU) 입원 상태
-      this.icuState = {
-        active: false,
-        cause: 'boar' // 'boar' | 'bear'
-      };
+      // 시네마틱 상태
+      this.icuState = { active: false, cause: 'boar' };
+      this.weddingState = { active: false };
 
-      // 간헐적으로 멀찍이 찾아오는 이웃 캠퍼 NPC 상태
+      // 간헐적 원거리 이웃 캠퍼 NPC
       this.npcVisit = null;
 
-      // 낚시 & 배치 & 벌목 상태
       this.fishing = {
         active: false,
         phase: 'idle',
@@ -87,22 +88,26 @@
       this.timers = {
         forageSpawn: 8,
         wildlifeSpawn: 10,
-        weatherRoll: 110,
+        weatherRoll: 115,
         autoSave: 15,
         aiThink: 1.5,
         serenityTick: 2.0,
         footprint: 0,
-        nightThreat: 22,
-        npcSpawn: 18
+        nightThreat: 28,
+        npcSpawn: 14,
+        heroineHelp: 25
       };
 
       this._remindedFlashlightTonight = false;
+      this._heroineActionCooldowns = { talk: 0, gift: 0, dine: 0 };
 
       // UI 콜백
       this.onNotify = null;
       this.onJournal = null;
       this.onICU = null;
+      this.onWedding = null;
       this.onOpenNPC = null;
+      this.onOpenHeroine = null;
     }
 
     _createDefaultState() {
@@ -111,15 +116,20 @@
         if (g.defaultOwned) ownedGear[g.id] = 1;
       });
 
+      const ownedSkins = {};
+      window.NojiData.TENT_SKINS.forEach((sk) => {
+        if (sk.defaultOwned) ownedSkins[sk.id] = true;
+      });
+
       return {
-        version: 2,
+        version: 3,
         createdAt: Date.now(),
         lastSavedAt: Date.now(),
 
         day: 1,
         seasonIndex: 2,
         dayInSeason: 1,
-        timeOfDay: 17.5, // 노을에서 곧 밤으로 넘어가는 감성 시간대
+        timeOfDay: 5.85, // 새벽녘 물안개가 피어오르는 감성 아침(05:51)으로 시작!
         timeSpeed: 1.0,
         weather: 'clear',
 
@@ -128,13 +138,13 @@
 
         level: 1,
         xp: 0,
-        serenityPoints: 35,
+        serenityPoints: 45,
         harmony: 5,
         cleanCount: 0,
 
         stats: {
           warmth: 84,
-          satiety: 80,
+          satiety: 82,
           serenity: 88
         },
 
@@ -153,25 +163,40 @@
           coffee_bean: 3,
           sweet_potato: 2,
           ramen_pack: 2,
-          marshmallow: 2,
+          marshmallow: 3,
           pork_belly: 1,
           shiitake: 1,
           battery_pack: 2
         },
 
         ownedGear,
+        ownedSkins,
+        activeTentSkin: 'sand_tan',
 
+        // DNF 스케일 박지 기본 레이아웃 (힐레베르그 알락2 + 피코그릴398 + 헬리녹스 체어원)
         spotLayouts: {
           hongcheon_river: [
-            { uid: 'init_tent', gearId: 'alpine_tent', x: 838, y: 552, rot: 0 },
-            { uid: 'init_fire', gearId: 'solo_firepit', x: 898, y: 618, rot: 0, fuel: 55, lit: true, flameType: 'warm' },
-            { uid: 'init_chair', gearId: 'low_chair', x: 855, y: 615, rot: 0 }
+            { uid: 'init_tent', gearId: 'alpine_tent', x: CAMP_CENTER.x + 15, y: CAMP_CENTER.y - 95, rot: 0, skinId: 'sand_tan' },
+            { uid: 'init_fire', gearId: 'solo_firepit', x: CAMP_CENTER.x + 55, y: CAMP_CENTER.y + 38, rot: 0, fuel: 62, lit: true, flameType: 'warm' },
+            { uid: 'init_chair', gearId: 'low_chair', x: CAMP_CENTER.x - 45, y: CAMP_CENTER.y + 32, rot: 0 }
           ]
         },
 
+        // 히로인 한서연 인연 · 결혼 · 아이 교육 상태
+        family: {
+          metSeoyeon: false,
+          affection: 0,
+          companionActive: false,
+          married: false,
+          hasChild: false,
+          coupleMissionsDone: {},
+          childStep: 1,
+          childGraduated: false
+        },
+
         player: {
-          x: 868,
-          y: 636,
+          x: CAMP_CENTER.x - 10,
+          y: CAMP_CENTER.y + 62,
           targetX: null,
           targetY: null,
           facing: 1,
@@ -199,8 +224,8 @@
             day: 1,
             season: '가을',
             spot: '홍천 소나무 자갈강변',
-            text: '오프로드 지프를 세우고 자갈강변에 첫 박지를 펼쳤다. 밤이 깊어지면 후레쉬를 챙기고 산짐승도 조심해야겠다.',
-            timeStr: '17:30'
+            text: '물안개가 피어오르는 새벽 강변에 지프를 세우고 힐레베르그 알락 텐트와 피코그릴 화로를 펼쳤다.',
+            timeStr: '05:51'
           }
         ],
 
@@ -217,7 +242,7 @@
     }
 
     // ========================================================================
-    // 저장 / 불러오기
+    // 저장 / 불러오기 (구버전 좌표 자동 마이그레이션 포함)
     // ========================================================================
     load() {
       try {
@@ -225,19 +250,39 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           const def = this._createDefaultState();
+          const wasOldScale = (parsed.version || 1) < 3;
+
           this.state = Object.assign(def, parsed);
+          this.state.version = 3;
           this.state.stats = Object.assign(def.stats, parsed.stats || {});
           this.state.masteryXp = Object.assign(def.masteryXp, parsed.masteryXp || {});
           this.state.inventory = Object.assign({}, parsed.inventory || def.inventory);
           this.state.ownedGear = Object.assign(def.ownedGear, parsed.ownedGear || {});
+          this.state.ownedSkins = Object.assign(def.ownedSkins, parsed.ownedSkins || {});
+          this.state.family = Object.assign(def.family, parsed.family || {});
+          this.state.family.coupleMissionsDone = Object.assign({}, parsed.family?.coupleMissionsDone || {});
           this.state.compendium = Object.assign(def.compendium, parsed.compendium || {});
           this.state.player = Object.assign(def.player, parsed.player || {});
           this.state.player.pose = 'stand';
           this.state.player.inJeep = false;
-          this.state.player.hp = clamp(this.state.player.hp ?? 100, 30, 100);
+          this.state.player.hp = clamp(this.state.player.hp ?? 100, 35, 100);
           this.state.player.flashlightBattery = clamp(this.state.player.flashlightBattery ?? 100, 0, 100);
           this.state.player.targetX = null;
           this.state.player.targetY = null;
+
+          // 구버전(1800x1300) 세이브 좌표를 DNF 스케일(2800x1850) 박지로 자연스럽게 이전
+          if (wasOldScale) {
+            this.state.player.x = CAMP_CENTER.x - 10;
+            this.state.player.y = CAMP_CENTER.y + 62;
+            Object.keys(this.state.spotLayouts || {}).forEach((spId) => {
+              const arr = this.state.spotLayouts[spId] || [];
+              arr.forEach((g) => {
+                g.x = CAMP_CENTER.x + (g.x - 880) * 1.75;
+                g.y = CAMP_CENTER.y + (g.y - 610) * 1.65;
+                if (g.gearId === 'car_rooftop') g.gearId = 'atlas_dome';
+              });
+            });
+          }
 
           if (parsed.audioMix && window.NojiAudio) {
             Object.assign(window.NojiAudio.userMix, parsed.audioMix);
@@ -294,12 +339,13 @@
       this.threat = null;
       this.npcVisit = null;
       this.icuState.active = false;
+      this.weddingState.active = false;
       this.buildSpotWorld(this.state.currentSpotId);
       this.notify('🌱 새로운 노지캠핑 여정을 시작합니다.');
     }
 
     // ========================================================================
-    // 지형 판정 & 스팟 빌드
+    // 지형 & 물가 판정 (2800 x 1850 DNF 스케일 지형)
     // ========================================================================
     getCurrentSpot() {
       return window.NojiData.SPOTS.find((s) => s.id === this.state.currentSpotId) || window.NojiData.SPOTS[0];
@@ -307,9 +353,7 @@
 
     getPlacedGearList() {
       const id = this.state.currentSpotId;
-      if (!this.state.spotLayouts[id]) {
-        this.state.spotLayouts[id] = [];
-      }
+      if (!this.state.spotLayouts[id]) this.state.spotLayouts[id] = [];
       return this.state.spotLayouts[id];
     }
 
@@ -318,24 +362,24 @@
       const wt = spot.waterType;
 
       if (wt === 'river' || wt === 'snowstream') {
-        const shoreY = 795 + Math.sin(x * 0.0042) * 68 + Math.cos(x * 0.009) * 24 - (x - 900) * 0.08;
-        return (y - shoreY) / 95;
+        const shoreY = 1210 + Math.sin(x * 0.0028) * 95 + Math.cos(x * 0.006) * 36 - (x - 1420) * 0.06;
+        return (y - shoreY) / 135;
       }
       if (wt === 'beach') {
-        const shoreY = 825 + Math.sin(x * 0.0035) * 42 + Math.sin(x * 0.011) * 14;
-        return (y - shoreY) / 110;
+        const shoreY = 1245 + Math.sin(x * 0.0024) * 58 + Math.sin(x * 0.008) * 20;
+        return (y - shoreY) / 150;
       }
       if (wt === 'valley') {
-        const streamCenterX = 1220 + Math.sin(y * 0.005) * 95;
-        const streamHalfW = 105 + Math.sin(y * 0.009) * 28;
-        const dStream = (streamHalfW - Math.abs(x - streamCenterX)) / 65;
-        const dPool = (155 - dist(x, y, 1140, 690)) / 75;
+        const streamCenterX = 1980 + Math.sin(y * 0.0036) * 145;
+        const streamHalfW = 165 + Math.sin(y * 0.006) * 40;
+        const dStream = (streamHalfW - Math.abs(x - streamCenterX)) / 95;
+        const dPool = (245 - dist(x, y, 1850, 1050)) / 110;
         return Math.max(dStream, dPool);
       }
       if (wt === 'pond') {
-        const dx = (x - 1165) / 230;
-        const dy = (y - 760) / 155;
-        const ell = 1.0 - Math.sqrt(dx * dx + dy * dy) + Math.sin(x * 0.01 + y * 0.01) * 0.06;
+        const dx = (x - 1920) / 360;
+        const dy = (y - 1140) / 235;
+        const ell = 1.0 - Math.sqrt(dx * dx + dy * dy) + Math.sin(x * 0.007 + y * 0.007) * 0.06;
         return ell * 1.6;
       }
       return -1;
@@ -349,20 +393,20 @@
       if (spot.waterType === 'beach') {
         if (wf > -0.95) return 'sand';
       } else {
-        if (wf > -0.36) return 'pebble';
-        if (wf > -0.58) return 'sand';
+        if (wf > -0.38) return 'pebble';
+        if (wf > -0.62) return 'sand';
       }
-      if (dist(x, y, CAMP_CENTER.x, CAMP_CENTER.y) < 165) return 'dirt';
+      if (dist(x, y, CAMP_CENTER.x, CAMP_CENTER.y) < 260) return 'dirt';
       return 'grass';
     }
 
     isWalkable(x, y) {
-      if (x < 70 || x > this.width - 70 || y < 80 || y > this.height - 70) return false;
+      if (x < 100 || x > this.width - 100 || y < 130 || y > this.height - 90) return false;
       const wf = this.getWaterFactor(x, y);
       if (wf > 0.14) return false;
       for (let i = 0; i < this.rocks.length; i++) {
         const r = this.rocks[i];
-        if (dist(x, y, r.x, r.y) < r.r * 0.72) return false;
+        if (dist(x, y, r.x, r.y) < r.r * 1.05) return false;
       }
       return true;
     }
@@ -382,26 +426,25 @@
       this.state.player.inJeep = false;
       this.cancelFishing();
 
-      // 내 오프로드 지프 차량 주차 위치 설정 (항상 물 밖 안전한 캠프 서쪽 공터)
-      this.jeep = { x: CAMP_CENTER.x - 162, y: CAMP_CENTER.y + 16 };
-      while (this.getWaterFactor(this.jeep.x, this.jeep.y) > -0.25 && this.jeep.y > 260) {
-        this.jeep.y -= 30;
+      this.jeep = { x: CAMP_CENTER.x - 295, y: CAMP_CENTER.y + 24 };
+      while (this.getWaterFactor(this.jeep.x, this.jeep.y) > -0.3 && this.jeep.y > 380) {
+        this.jeep.y -= 45;
       }
 
-      const treeCount = spot.waterType === 'beach' ? 68 : 112;
-      for (let i = 0; i < treeCount * 3 && this.trees.length < treeCount; i++) {
-        const tx = 90 + rng() * (this.width - 180);
-        const ty = 95 + rng() * (this.height - 190);
+      const treeCount = spot.waterType === 'beach' ? 58 : 96;
+      for (let i = 0; i < treeCount * 4 && this.trees.length < treeCount; i++) {
+        const tx = 140 + rng() * (this.width - 280);
+        const ty = 155 + rng() * (this.height - 290);
         const wf = this.getWaterFactor(tx, ty);
 
-        if (wf > -0.28) continue;
-        if (spot.waterType === 'beach' && wf > -0.92) continue;
-        if (dist(tx, ty, CAMP_CENTER.x, CAMP_CENTER.y) < 195) continue;
-        if (dist(tx, ty, this.jeep.x, this.jeep.y) < 95) continue;
+        if (wf > -0.32) continue;
+        if (spot.waterType === 'beach' && wf > -0.95) continue;
+        if (dist(tx, ty, CAMP_CENTER.x, CAMP_CENTER.y) < 330) continue;
+        if (dist(tx, ty, this.jeep.x, this.jeep.y) < 190) continue;
 
         let tooClose = false;
         for (const t of this.trees) {
-          if (dist(tx, ty, t.x, t.y) < 62) {
+          if (dist(tx, ty, t.x, t.y) < 128) {
             tooClose = true;
             break;
           }
@@ -414,178 +457,484 @@
           type: tType,
           x: tx,
           y: ty,
-          scale: 0.82 + rng() * 0.44,
+          scale: 0.92 + rng() * 0.36,
           swayPhase: rng() * Math.PI * 2,
           woodLeft: 3
         });
       }
 
-      const rockCount = spot.waterType === 'valley' ? 36 : 20;
+      const rockCount = spot.waterType === 'valley' ? 32 : 18;
       for (let i = 0; i < rockCount * 3 && this.rocks.length < rockCount; i++) {
-        const rx = 100 + rng() * (this.width - 200);
-        const ry = 110 + rng() * (this.height - 200);
+        const rx = 140 + rng() * (this.width - 280);
+        const ry = 160 + rng() * (this.height - 290);
         const wf = this.getWaterFactor(rx, ry);
-        if (wf > 0.35) continue;
-        if (dist(rx, ry, CAMP_CENTER.x, CAMP_CENTER.y) < 175) continue;
-        if (dist(rx, ry, this.jeep.x, this.jeep.y) < 95) continue;
+        if (wf > 0.32) continue;
+        if (dist(rx, ry, CAMP_CENTER.x, CAMP_CENTER.y) < 290) continue;
+        if (dist(rx, ry, this.jeep.x, this.jeep.y) < 170) continue;
 
         this.rocks.push({
           x: rx,
           y: ry,
-          r: 16 + rng() * 18,
+          r: 22 + rng() * 20,
           mossy: spot.waterType === 'valley' || spot.id === 'inje_birch',
           snowy: spot.id === 'daegwallyeong_snow'
         });
       }
 
-      for (let i = 0; i < 20; i++) this._spawnForageNode();
-      for (let i = 0; i < 3; i++) this._spawnWildlife();
+      for (let i = 0; i < 22; i++) this._spawnForageNode();
+      for (let i = 0; i < 4; i++) this._spawnWildlife();
 
-      // 잠시 후 멀찍이 이웃 캠퍼 NPC 등장 예약
-      this.timers.npcSpawn = 12 + Math.random() * 14;
+      // 동행 중인 서연이 & 결혼 후 아이 하늘이 위치 동기화
+      this._syncFamilyEntities();
+
+      this.timers.npcSpawn = 10 + Math.random() * 12;
 
       if (!this.isWalkable(this.state.player.x, this.state.player.y)) {
         this.state.player.x = CAMP_CENTER.x;
-        this.state.player.y = CAMP_CENTER.y + 20;
+        this.state.player.y = CAMP_CENTER.y + 50;
       }
     }
 
-    _spawnForageNode() {
-      if (this.forageNodes.length >= 26) return;
-      const spot = this.getCurrentSpot();
-      const pool = spot.foragePool;
-      const itemId = pool[Math.floor(Math.random() * pool.length)];
-
-      for (let tries = 0; tries < 25; tries++) {
-        const x = 120 + Math.random() * (this.width - 240);
-        const y = 130 + Math.random() * (this.height - 240);
-        const wf = this.getWaterFactor(x, y);
-
-        if (itemId === 'clam' || itemId === 'driftwood') {
-          if (wf < -0.55 || wf > 0.1) continue;
-        } else if (wf > -0.15) {
-          continue;
-        }
-        if (dist(x, y, CAMP_CENTER.x, CAMP_CENTER.y) < 110) continue;
-        if (dist(x, y, this.jeep.x, this.jeep.y) < 75) continue;
-
-        this.forageNodes.push({
-          uid: 'forage_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          itemId,
-          x,
-          y,
-          bob: Math.random() * Math.PI * 2
-        });
-        return;
-      }
-    }
-
-    _spawnWildlife() {
-      if (this.wildlifeEntities.length >= 5) return;
-      const spot = this.getCurrentSpot();
-      const isNight = this.isNightTime();
-      const isDawnDusk = (this.state.timeOfDay >= 5 && this.state.timeOfDay <= 8) ||
-        (this.state.timeOfDay >= 17 && this.state.timeOfDay <= 20);
-
-      const candidates = spot.wildlifePool.filter((wid) => {
-        const w = window.NojiData.WILDLIFE[wid];
-        if (!w) return false;
-        if (w.time === 'night' && !isNight) return false;
-        if (w.time === 'day' && isNight) return false;
-        if (w.time === 'dawn_dusk' && !isDawnDusk && Math.random() < 0.65) return false;
-        if (w.rarity >= 3 && this.cleanNodes.length > 2) return false;
-        return true;
-      });
-
-      if (!candidates.length) return;
-      const wid = candidates[Math.floor(Math.random() * candidates.length)];
-      const info = window.NojiData.WILDLIFE[wid];
-
-      for (let tries = 0; tries < 20; tries++) {
-        const x = 160 + Math.random() * (this.width - 320);
-        const y = 160 + Math.random() * (this.height - 320);
-        const wf = this.getWaterFactor(x, y);
-        if (wid === 'otter' || wid === 'sand_crab' || wid === 'kingfisher') {
-          if (wf < -0.45 || wf > 0.12) continue;
-        } else if (wf > -0.05) {
-          continue;
-        }
-        if (dist(x, y, this.state.player.x, this.state.player.y) < 150) continue;
-
-        this.wildlifeEntities.push({
-          uid: 'wild_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-          id: wid,
-          x,
-          y,
+    _syncFamilyEntities() {
+      const fam = this.state.family;
+      if (fam.companionActive || fam.married) {
+        this.seoyeonEntity = {
+          x: CAMP_CENTER.x + 115,
+          y: CAMP_CENTER.y + 36,
           vx: 0,
           vy: 0,
-          facing: Math.random() < 0.5 ? -1 : 1,
-          life: 45 + Math.random() * 55,
-          moveTimer: 1 + Math.random() * 3,
-          observed: Boolean(this.state.compendium.wildlife[wid]),
-          interacted: false, // 스페이스바 무한 파밍 완벽 차단 플래그!
-          hop: 0
-        });
+          facing: -1,
+          pose: 'stand',
+          aiTimer: 2.0
+        };
+      } else {
+        this.seoyeonEntity = null;
+      }
 
-        if (!this.state.compendium.wildlife[wid] && info.rarity >= 3) {
-          this.notify(`🦌 박지 근처에 희귀한 손님 [${info.name}]이(가) 조용히 찾아왔습니다!`);
-        }
-        return;
+      if (fam.married && fam.hasChild) {
+        this.childEntity = {
+          x: CAMP_CENTER.x + 35,
+          y: CAMP_CENTER.y + 82,
+          vx: 0,
+          vy: 0,
+          facing: -1,
+          aiTimer: 1.5
+        };
+      } else {
+        this.childEntity = null;
       }
     }
 
     // ========================================================================
-    // 간헐적으로 멀찍이 나타나는 이웃 노지 캠퍼 NPC 스폰 & 교류
+    // 텐트 스킨 구매 및 적용 시스템
     // ========================================================================
-    _spawnNPCCamp() {
+    buyTentSkin(skinId) {
+      const skin = window.NojiData.TENT_SKINS.find((s) => s.id === skinId);
+      if (!skin) return false;
+      if (this.state.ownedSkins[skinId]) {
+        return this.applyTentSkin(skinId);
+      }
+      if (this.state.serenityPoints < skin.price) {
+        this.notify(`평온 포인트가 부족합니다. (필요: ${skin.price}P / 보유: ${this.state.serenityPoints}P)`);
+        return false;
+      }
+      this.state.serenityPoints -= skin.price;
+      this.state.ownedSkins[skinId] = true;
+      this.applyTentSkin(skinId);
+      window.NojiAudio.playSfx('discover');
+      this.addJournal(`감성 텐트 스킨 [${skin.name}]을(를) 새로 장만해 텐트에 입혔다.`);
+      return true;
+    }
+
+    applyTentSkin(skinId) {
+      if (!this.state.ownedSkins[skinId]) return false;
+      const skin = window.NojiData.TENT_SKINS.find((s) => s.id === skinId);
+      this.state.activeTentSkin = skinId;
+      this.getPlacedGearList().forEach((g) => {
+        const info = this.getGearInfo(g.gearId);
+        if (info && info.category === 'shelter') {
+          g.skinId = skinId;
+        }
+      });
+      window.NojiAudio.playSfx('place');
+      this.notify(`🎨 내 박지의 텐트 스킨을 [${skin ? skin.name : skinId}](으)로 적용했습니다!`);
+      return true;
+    }
+
+    // ========================================================================
+    // 여자 노지 캠퍼 히로인 「한서연」 · 동행 · 결혼 · 아이 교육 시스템!
+    // ========================================================================
+    _spawnNPCCamp(forceHeroine) {
       if (this.npcVisit && this.npcVisit.active) return;
+      const fam = this.state.family;
+
+      // 아직 동행 전(호감도 40 미만)이면 42% 확률(또는 강제 호출 시)로 여자 노지 캠퍼 한서연 등장!
+      const spawnSeoyeon = forceHeroine || (!fam.companionActive && !fam.married && Math.random() < 0.42);
       const npcs = window.NojiData.NPCS;
       const chosen = npcs[Math.floor(Math.random() * npcs.length)];
 
-      // 내 박지 중심에서 너무 가깝지 않은 곳 (390 ~ 520px 거리) 탐색!
       for (let tries = 0; tries < 40; tries++) {
         const ang = Math.random() * Math.PI * 2;
-        const r = 395 + Math.random() * 125;
+        const r = 640 + Math.random() * 210; // 너무 가깝지 않은 호젓한 거리!
         const nx = CAMP_CENTER.x + Math.cos(ang) * r;
-        const ny = CAMP_CENTER.y + Math.sin(ang) * r * 0.78;
+        const ny = CAMP_CENTER.y + Math.sin(ang) * r * 0.72;
 
-        if (nx < 160 || nx > this.width - 160 || ny < 160 || ny > this.height - 150) continue;
-        if (this.getWaterFactor(nx, ny) > -0.35) continue;
-        if (dist(nx, ny, this.jeep.x, this.jeep.y) < 220) continue;
-
-        // 나무와 너무 겹치지 않는지 확인
-        const hitTree = this.trees.some((t) => dist(nx, ny, t.x, t.y) < 48);
-        if (hitTree) continue;
+        if (nx < 260 || nx > this.width - 260 || ny < 240 || ny > this.height - 220) continue;
+        if (this.getWaterFactor(nx, ny) > -0.38) continue;
+        if (dist(nx, ny, this.jeep.x, this.jeep.y) < 340) continue;
+        if (this.trees.some((t) => dist(nx, ny, t.x, t.y) < 90)) continue;
 
         const dirLabel = nx > CAMP_CENTER.x ? '동쪽' : '서쪽';
-        this.npcVisit = {
-          active: true,
-          npcId: chosen.id,
-          x: nx,
-          y: ny,
-          life: 165,
-          talked: false,
-          ateTogether: false,
-          drankTogether: false
-        };
 
-        this.notify(`🏕️ 멀찍이 떨어진 ${dirLabel} 숲가에 이웃 캠퍼 [${chosen.name}]님이 조용히 박지를 폈습니다. 놀러 가 같이 먹고 마셔보세요!`);
+        if (spawnSeoyeon) {
+          fam.metSeoyeon = true;
+          this.npcVisit = {
+            active: true,
+            isHeroine: true,
+            npcId: 'seoyeon',
+            x: nx,
+            y: ny,
+            life: 210
+          };
+          // 장작이 부족할 때 서연이가 장작을 챙겨주는 따뜻한 이벤트!
+          const totalWood = (this.state.inventory.firewood || 0) + (this.state.inventory.twig || 0);
+          if (totalWood < 3) {
+            this.addItem('firewood', 3);
+            this.notify(`💛 ${dirLabel} 숲가에 여성 백패커 [한서연]님이 텐트를 쳤습니다! "불씨가 약해 보여 참나무 장작 3개 두고 가요!"`);
+          } else {
+            this.notify(`💛 ${dirLabel} 강변 숲가에 필름카메라를 든 여성 노지 캠퍼 [한서연]님이 박지를 폈습니다! 다가가 인사해보세요.`);
+          }
+        } else {
+          this.npcVisit = {
+            active: true,
+            isHeroine: false,
+            npcId: chosen.id,
+            x: nx,
+            y: ny,
+            life: 175,
+            talked: false,
+            ateTogether: false,
+            drankTogether: false
+          };
+          this.notify(`🏕️ 멀찍이 떨어진 ${dirLabel} 숲가에 이웃 캠퍼 [${chosen.name}]님이 박지를 폈습니다.`);
+        }
         return;
       }
     }
 
+    _updateFamilyAI(dt) {
+      const p = this.state.player;
+      const fam = this.state.family;
+
+      Object.keys(this._heroineActionCooldowns).forEach((k) => {
+        if (this._heroineActionCooldowns[k] > 0) {
+          this._heroineActionCooldowns[k] = Math.max(0, this._heroineActionCooldowns[k] - dt);
+        }
+      });
+
+      // 1) 동행/결혼 중인 한서연 AI
+      if (this.seoyeonEntity) {
+        const sy = this.seoyeonEntity;
+        sy.aiTimer -= dt;
+
+        // 밤에 멧돼지가 가까이 오면 서연이가 호루라기/섬광으로 멧돼지를 잠시 경직시켜 도와줌!
+        if (this.threat && this.threat.active && this.threat.type === 'boar' && this.timers.heroineHelp <= 0) {
+          this.timers.heroineHelp = 14;
+          this.threat.stunTimer = 1.6;
+          this.spawnFloatingText(sy.x, sy.y - 96, '🔔 서연의 베어벨 & 섬광 지원! (멧돼지 경직!)', '#ffe58f');
+          this.notify('💛 서연님이 호루라기와 랜턴 섬광으로 멧돼지의 시선을 끌어 경직시켰습니다! 지금 도끼로 공격하세요!');
+        }
+        if (this.timers.heroineHelp > 0) this.timers.heroineHelp -= dt;
+
+        if (sy.aiTimer <= 0) {
+          sy.aiTimer = 3.2 + Math.random() * 2.8;
+          // 플레이어가 앉아 있지 않은 여분 의자가 있으면 앉아서 커피/불멍!
+          const freeChair = this.getPlacedGearList().find((g) => {
+            const info = this.getGearInfo(g.gearId);
+            return info && info.isChair && g.uid !== p.seatedUid;
+          });
+
+          if (freeChair && Math.random() < 0.65) {
+            const d = dist(sy.x, sy.y, freeChair.x, freeChair.y);
+            if (d < 16) {
+              sy.x = freeChair.x;
+              sy.y = freeChair.y + 4;
+              sy.vx = 0;
+              sy.vy = 0;
+              sy.pose = 'sit';
+              const fire = this.getPlacedGearList().find((f) => this.getGearInfo(f.gearId)?.category === 'fire');
+              sy.facing = fire && fire.x < sy.x ? -1 : 1;
+            } else {
+              sy.pose = 'stand';
+              sy.vx = ((freeChair.x - sy.x) / d) * 115;
+              sy.vy = ((freeChair.y - sy.y) / d) * 115;
+              sy.facing = sy.vx >= 0 ? 1 : -1;
+            }
+          } else {
+            sy.pose = 'stand';
+            const targetX = CAMP_CENTER.x + (Math.random() * 180 - 60);
+            const targetY = CAMP_CENTER.y + (Math.random() * 110 - 20);
+            const d = dist(sy.x, sy.y, targetX, targetY);
+            if (d > 24 && Math.random() < 0.55) {
+              sy.vx = ((targetX - sy.x) / d) * 95;
+              sy.vy = ((targetY - sy.y) / d) * 95;
+              sy.facing = sy.vx >= 0 ? 1 : -1;
+            } else {
+              sy.vx = 0;
+              sy.vy = 0;
+              sy.facing = p.x >= sy.x ? 1 : -1;
+            }
+          }
+        }
+
+        if (sy.pose !== 'sit' && Math.hypot(sy.vx, sy.vy) > 1) {
+          const nx = sy.x + sy.vx * dt;
+          const ny = sy.y + sy.vy * dt;
+          if (this.isWalkable(nx, ny)) {
+            sy.x = nx;
+            sy.y = ny;
+          } else {
+            sy.vx = 0;
+            sy.vy = 0;
+          }
+        }
+      }
+
+      // 2) 아이 「하늘이」 AI (엄마·아빠 근처를 총총걸음으로 따라다니며 자연 관찰!)
+      if (this.childEntity && fam.hasChild) {
+        const ch = this.childEntity;
+        ch.aiTimer -= dt;
+        const dDad = dist(ch.x, ch.y, p.x, p.y);
+
+        if (dDad > 175) {
+          // 아빠가 걸어가면 뒤를 쫄래쫄래 따라감!
+          ch.vx = ((p.x - ch.x) / dDad) * 165;
+          ch.vy = ((p.y - ch.y) / dDad) * 165;
+          ch.facing = ch.vx >= 0 ? 1 : -1;
+        } else if (ch.aiTimer <= 0) {
+          ch.aiTimer = 2.2 + Math.random() * 2.5;
+          if (Math.random() < 0.5) {
+            ch.vx = 0;
+            ch.vy = 0;
+            ch.facing = p.x >= ch.x ? 1 : -1;
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            ch.vx = Math.cos(ang) * 75;
+            ch.vy = Math.sin(ang) * 75;
+            ch.facing = ch.vx >= 0 ? 1 : -1;
+          }
+        }
+
+        if (Math.hypot(ch.vx, ch.vy) > 1) {
+          const nx = ch.x + ch.vx * dt;
+          const ny = ch.y + ch.vy * dt;
+          if (this.isWalkable(nx, ny)) {
+            ch.x = nx;
+            ch.y = ny;
+          } else {
+            ch.vx = 0;
+            ch.vy = 0;
+          }
+        }
+      }
+    }
+
+    gainAffection(amount, reasonText) {
+      const fam = this.state.family;
+      fam.metSeoyeon = true;
+      const prev = fam.affection || 0;
+      fam.affection = clamp(prev + amount, 0, 100);
+
+      if (prev < 40 && fam.affection >= 40 && !fam.companionActive) {
+        fam.companionActive = true;
+        if (this.npcVisit && this.npcVisit.isHeroine) {
+          this.npcVisit = null;
+        }
+        this._syncFamilyEntities();
+        this.addJournal('한서연 씨와 마음이 가까워져 이제 같은 박지에서 동행 캠핑을 즐기기로 했다! 다른 캠핑장에 갈 때도 함께 떠나기로 약속했다.');
+        this.notify('💕 [동행 캠핑 해금!] 서연님과의 호감도가 40%를 넘어 이제 내 박지에서 함께 캠핑하고 다음 노지로도 같이 이동합니다!');
+      } else if (prev < 100 && fam.affection >= 100 && !fam.married) {
+        this.notify('💍 [호감도 100% 달성!] 한서연님에게 마음을 고백하고 노지 스몰웨딩 결혼식을 올릴 수 있습니다! 서연님을 클릭해보세요!');
+      } else if (reasonText) {
+        this.notify(`💛 ${reasonText} (서연 호감도 ${fam.affection}%)`);
+      }
+    }
+
+    isSeoyeonPresent() {
+      return Boolean(this.seoyeonEntity) || Boolean(this.npcVisit && this.npcVisit.active && this.npcVisit.isHeroine);
+    }
+
+    interactHeroine() {
+      const p = this.state.player;
+      if (this.seoyeonEntity) {
+        p.facing = this.seoyeonEntity.x >= p.x ? 1 : -1;
+      } else if (this.npcVisit && this.npcVisit.isHeroine) {
+        p.x = this.npcVisit.x + 48;
+        p.y = this.npcVisit.y + 6;
+        p.facing = -1;
+        p.pose = 'sit';
+      }
+      if (this.onOpenHeroine) this.onOpenHeroine();
+    }
+
+    heroineAction(type) {
+      const fam = this.state.family;
+      if (type === 'talk') {
+        if (this._heroineActionCooldowns.talk > 0) {
+          return '“모닥불 소리 들으면서 가만히 앉아만 있어도 참 행복하네요 😊” (잠시 후 다시 깊은 대화를 나눌 수 있습니다)';
+        }
+        this._heroineActionCooldowns.talk = 10;
+        this.gainAffection(12, '서연님과 따뜻한 노지 이야기를 나누었습니다');
+        this.state.serenityPoints += 8;
+        window.NojiAudio.playSfx('pickup');
+        if (fam.married) {
+          return '“여보, 우리 하늘이랑 이렇게 맑은 공기 마시며 캠핑할 수 있어서 매일매일이 선물 같아요 💕”';
+        }
+        if (fam.affection >= 75) {
+          return '“당신 옆자리 커밋체어에 앉아 있을 때가 세상에서 제일 포근해요. 평생 이렇게 같이 다닐 수 있다면 얼마나 좋을까요?”';
+        }
+        if (fam.affection >= 40) {
+          return '“지프 조수석에 앉아 다음 노지로 달릴 때 바람 냄새가 너무 좋아요! 오늘은 같이 맛있는 거 해 먹어요!”';
+        }
+        return '“혼자 백패킹 다닐 땐 밤에 멧돼지 소리만 나도 무서웠는데, 근처에 계셔주니 정말 든든해요!”';
+      }
+
+      if (type === 'dine') {
+        if (this._heroineActionCooldowns.dine > 0) {
+          return '“방금 같이 먹은 음식 덕분에 아직 배도 마음도 든든해요! ☕”';
+        }
+        this._heroineActionCooldowns.dine = 14;
+        this.state.stats.satiety = clamp(this.state.stats.satiety + 38, 0, 100);
+        this.state.stats.warmth = clamp(this.state.stats.warmth + 30, 0, 100);
+        this.state.stats.serenity = 100;
+        this.state.serenityPoints += 14;
+        this.addItem('coffee_bean', 1);
+        window.NojiAudio.playSfx('cheers');
+        this.gainAffection(16, '서연님과 시에라컵을 부딪히며 따뜻한 식사와 커피를 나누었습니다');
+        return '“직접 내려주신 커피랑 따뜻한 요리 정말 최고예요! 답례로 제가 아끼던 게이샤 원두도 나눠드릴게요 ☕💛”';
+      }
+
+      if (type === 'wedding') {
+        if (fam.affection < 100 || fam.married) return null;
+        this.triggerWeddingCeremony();
+        return '결혼식을 시작합니다!';
+      }
+
+      if (type === 'start_child') {
+        if (!fam.married || fam.hasChild) return null;
+        fam.hasChild = true;
+        fam.childStep = 1;
+        this._syncFamilyEntities();
+        window.NojiAudio.playSfx('discover');
+        this.addJournal('서연과 결혼 후 눈에 넣어도 안 아픈 아이 [하늘이]와 함께 첫 가족 노지캠핑을 나왔다! 하나씩 자연과 캠핑을 가르쳐주자.');
+        this.notify('👶 귀여운 아이 [하늘이]와 함께하는 첫 가족 노지캠핑이 시작되었습니다! [자연학교 1교시: 모닥불 피우기]에 도전해보세요!');
+        return '“아빠 엄마! 하늘이도 모닥불 피우는 거랑 낚시하는 거 빨리 배워보고 싶어요!! 🌱”';
+      }
+
+      return null;
+    }
+
+    _checkCoupleAndChildMissions(eventType, detailId) {
+      const fam = this.state.family;
+
+      // 1) 커플 동행 미션 체크 (서연이가 함께 있을 때)
+      if (this.isSeoyeonPresent() && !fam.married) {
+        window.NojiData.HEROINE.coupleMissions.forEach((m) => {
+          if (fam.coupleMissionsDone[m.id]) return;
+          let matched = false;
+          if (m.type === 'cook' && eventType === 'cook' && detailId === m.target) matched = true;
+          if (m.type === 'cook_any' && eventType === 'cook' && m.targets.includes(detailId)) matched = true;
+          if (m.type === 'travel_together' && eventType === 'travel' && fam.companionActive) matched = true;
+          if (m.type === 'stargaze' && eventType === 'stargaze') matched = true;
+
+          if (matched) {
+            fam.coupleMissionsDone[m.id] = true;
+            this.state.serenityPoints += m.pointsReward;
+            window.NojiAudio.playSfx('discover');
+            this.addJournal(`[서연과의 동행 미션 달성] ${m.title} — 잊지 못할 둘만의 노지 추억이 쌓였다.`);
+            this.gainAffection(m.affectionReward, `커플 미션 [${m.title}] 달성! (+${m.pointsReward}P)`);
+          }
+        });
+      }
+
+      // 2) 아이 「하늘이」 자연학교 5단계 캠핑 교육 미션 체크!
+      if (fam.married && fam.hasChild && !fam.childGraduated) {
+        const curMission = window.NojiData.HEROINE.childMissions.find((cm) => cm.step === fam.childStep);
+        if (!curMission) return;
+
+        let cleared = false;
+        if (curMission.id === 'kid_fire' && eventType === 'fire') cleared = true;
+        if (curMission.id === 'kid_smore' && eventType === 'cook' && ['campfire_smore', 'roasted_sweet_potato'].includes(detailId)) cleared = true;
+        if (curMission.id === 'kid_fish' && eventType === 'fish') cleared = true;
+        if (curMission.id === 'kid_star' && eventType === 'stargaze') cleared = true;
+        if (curMission.id === 'kid_lnt' && eventType === 'lnt') cleared = true;
+
+        if (cleared) {
+          this.state.serenityPoints += curMission.pointsReward;
+          this.state.harmony += 10;
+          window.NojiAudio.playSfx('discover');
+
+          if (this.childEntity) {
+            this.spawnFloatingText(this.childEntity.x, this.childEntity.y - 95, `🎉 자연학교 ${curMission.step}교시 수료!`, '#ffe066');
+          }
+          this.addJournal(`${curMission.title} 완료! 하늘이: ${curMission.kidDialogue}`);
+
+          if (fam.childStep >= 5) {
+            fam.childGraduated = true;
+            fam.childStep = 6;
+            // 졸업 특별 보상으로 미드나잇 성좌 한정판 텐트 스킨 증정!
+            this.state.ownedSkins.midnight_constellation = true;
+            this.notify('🏆 [아이 캠핑 자연학교 전 과정 수료!!] 하늘이가 어엿한 주니어 노지 캠퍼로 성장했습니다! 특별 보상으로 [미드나잇 성좌 텐트 스킨]이 해금되었습니다!');
+          } else {
+            fam.childStep += 1;
+            const nextM = window.NojiData.HEROINE.childMissions.find((cm) => cm.step === fam.childStep);
+            this.notify(`🌱 하늘이 교육 성공! ${curMission.kidDialogue} (+${curMission.pointsReward}P) → 다음 미션: ${nextM ? nextM.title : ''}`);
+          }
+        }
+      }
+    }
+
+    triggerWeddingCeremony() {
+      const fam = this.state.family;
+      fam.married = true;
+      fam.companionActive = true;
+      // 결혼 축하 선물로 노르디스크 아스가르드 면 벨텐트 & 나바호 스킨 증정!
+      this.state.ownedGear.bell_tent = Math.max(1, this.state.ownedGear.bell_tent || 0);
+      this.state.ownedSkins.pendleton_navajo = true;
+      this.state.serenityPoints += 50;
+
+      this._syncFamilyEntities();
+      this.weddingState.active = true;
+
+      window.NojiAudio.playSfx('cheers');
+      setTimeout(() => window.NojiAudio.playSfx('discover'), 350);
+
+      this.addJournal('자작나무 숲 가랜드 불빛 아래서 한서연과 백년가약을 맺었다! 이웃 캠퍼들이 노르디스크 벨텐트와 나바호 스킨을 결혼 선물로 주었다.');
+
+      if (this.onWedding) {
+        this.onWedding();
+      }
+    }
+
+    // ========================================================================
+    // 일반 이웃 캠퍼 NPC 교류
+    // ========================================================================
     interactNPC() {
       if (!this.npcVisit || !this.npcVisit.active) return;
+      if (this.npcVisit.isHeroine) {
+        this.interactHeroine();
+        return;
+      }
       const p = this.state.player;
-      p.x = this.npcVisit.x + 34;
-      p.y = this.npcVisit.y + 4;
+      p.x = this.npcVisit.x + 54;
+      p.y = this.npcVisit.y + 8;
       p.facing = -1;
       p.pose = 'sit';
       if (this.onOpenNPC) this.onOpenNPC(this.npcVisit);
     }
 
     npcDoAction(actionType) {
-      if (!this.npcVisit || !this.npcVisit.active) return null;
+      if (!this.npcVisit || !this.npcVisit.active || this.npcVisit.isHeroine) return null;
       const info = window.NojiData.NPCS.find((n) => n.id === this.npcVisit.npcId);
       if (!info) return null;
 
@@ -602,10 +951,7 @@
       }
 
       if (actionType === 'eat') {
-        if (this.npcVisit.ateTogether) {
-          this.notify('이미 함께 든든히 음식을 나눠 먹었습니다!');
-          return null;
-        }
+        if (this.npcVisit.ateTogether) return null;
         this.npcVisit.ateTogether = true;
         this.state.stats.satiety = clamp(this.state.stats.satiety + 42, 0, 100);
         this.state.stats.warmth = clamp(this.state.stats.warmth + 24, 0, 100);
@@ -614,21 +960,16 @@
         this.gainMastery('cooking', 16);
         this.gainXp(20);
 
-        if (info.giftItem) {
-          this.addItem(info.giftItem, 2);
-        }
+        if (info.giftItem) this.addItem(info.giftItem, 2);
         const giftName = window.NojiData.ITEMS[info.giftItem]?.name || '보급품';
         window.NojiAudio.playSfx('cook');
-        this.spawnFloatingText(this.npcVisit.x, this.npcVisit.y - 38, `🍲 ${info.foodName} 함께 식사!`, '#ffe299');
-        this.addJournal(`멀찍이 자리 잡은 [${info.name}]님과 모닥불에 둘러앉아 [${info.foodName}]을(를) 나눠 먹었다. 정으로 [${giftName}]도 챙겨주셨다.`);
+        this.spawnFloatingText(this.npcVisit.x, this.npcVisit.y - 68, `🍲 ${info.foodName} 함께 식사!`, '#ffe299');
+        this.addJournal(`[${info.name}]님과 모닥불에 둘러앉아 [${info.foodName}]을(를) 나눠 먹었다.`);
         return `[${info.foodName}]을(를) 맛있게 나눠 먹었습니다! 답례로 [${giftName} 2개]도 선물 받았습니다.`;
       }
 
       if (actionType === 'drink') {
-        if (this.npcVisit.drankTogether) {
-          this.notify('이미 기분 좋게 따뜻한 잔을 나누었습니다!');
-          return null;
-        }
+        if (this.npcVisit.drankTogether) return null;
         this.npcVisit.drankTogether = true;
         this.state.stats.warmth = clamp(this.state.stats.warmth + 36, 0, 100);
         this.state.stats.serenity = clamp(this.state.stats.serenity + 35, 0, 100);
@@ -637,9 +978,9 @@
         this.gainXp(22);
 
         window.NojiAudio.playSfx('cheers');
-        this.spawnFloatingText(this.npcVisit.x, this.npcVisit.y - 38, `🥂 짠—! (${info.drinkName})`, '#ffd88a');
-        this.addJournal(`[${info.name}]님과 모닥불 불티를 바라보며 [${info.drinkName}] 잔을 부딪혔다. 노지에서만 느낄 수 있는 따뜻한 인연이다.`);
-        return `모닥불 앞에서 [${info.drinkName}] 잔을 기울이며 깊은 밤의 정취를 나누었습니다! (+15 평온 P, 체력 완전 회복)`;
+        this.spawnFloatingText(this.npcVisit.x, this.npcVisit.y - 68, `🥂 짠—! (${info.drinkName})`, '#ffd88a');
+        this.addJournal(`[${info.name}]님과 모닥불 앞에서 [${info.drinkName}] 잔을 기울였다.`);
+        return `모닥불 앞에서 [${info.drinkName}] 잔을 기울이며 깊은 정취를 나누었습니다! (+15 평온 P)`;
       }
       return null;
     }
@@ -649,30 +990,27 @@
     // ========================================================================
     spawnNightThreat(forcedType) {
       if (this.threat && this.threat.active) return;
-      if (this.icuState.active) return;
+      if (this.icuState.active || this.weddingState.active) return;
 
       const p = this.state.player;
       const type = forcedType || (Math.random() < 0.64 ? 'boar' : 'bear');
 
-      // 플레이어와 지프 사이를 가로막지 않는 방향에서 등장하도록 스폰 각도 선정
       const angToJeep = Math.atan2(this.jeep.y - p.y, this.jeep.x - p.x);
-      let sx = p.x + 340;
+      let sx = p.x + 520;
       let sy = p.y;
 
       for (let tries = 0; tries < 25; tries++) {
-        // 지프 반대쪽 반원 위주로 등장해 공정한 도주 경로 보장
-        const ang = angToJeep + Math.PI + (Math.random() - 0.5) * 2.1;
-        const distSpawn = type === 'bear' ? 375 : 335;
-        const tx = clamp(p.x + Math.cos(ang) * distSpawn, 110, this.width - 110);
-        const ty = clamp(p.y + Math.sin(ang) * distSpawn, 120, this.height - 110);
-        if (this.isWalkable(tx, ty) && dist(tx, ty, p.x, p.y) > 250) {
+        const ang = angToJeep + Math.PI + (Math.random() - 0.5) * 2.0;
+        const distSpawn = type === 'bear' ? 580 : 510;
+        const tx = clamp(p.x + Math.cos(ang) * distSpawn, 160, this.width - 160);
+        const ty = clamp(p.y + Math.sin(ang) * distSpawn, 180, this.height - 150);
+        if (this.isWalkable(tx, ty) && dist(tx, ty, p.x, p.y) > 380) {
           sx = tx;
           sy = ty;
           break;
         }
       }
 
-      // 수면/앉기/낚시 중이었다면 즉시 긴급 기상!
       if (p.pose === 'sit' || p.pose === 'sleep') {
         p.pose = 'stand';
         p.seatedUid = null;
@@ -681,13 +1019,13 @@
 
       this.threat = {
         active: true,
-        type, // 'boar' | 'bear'
+        type,
         x: sx,
         y: sy,
         facing: p.x >= sx ? 1 : -1,
         hp: type === 'boar' ? 3 : 999,
         maxHp: type === 'boar' ? 3 : 999,
-        lifeTimer: type === 'boar' ? 26 : 32,
+        lifeTimer: type === 'boar' ? 28 : 34,
         stunTimer: 0,
         windup: 0,
         charging: false,
@@ -699,10 +1037,10 @@
 
       if (type === 'boar') {
         window.NojiAudio.playSfx('boarSnort');
-        this.notify('🐗 [야간 돌발 미션: 멧돼지 습격!] 도끼[Space/클릭]로 맞서 싸우거나 멀리(또는 🚙차로) 도망치세요!!');
+        this.notify('🐗 [야간 돌발 미션: 멧돼지 습격!] 도끼[Space/클릭]로 맞서 싸우거나 멀리(또는 🚙지프로) 도망치세요!!');
       } else {
         window.NojiAudio.playSfx('bearRoar');
-        this.notify('🐻 [비상 경보: 반달가슴곰 출현!!] 도끼가 통하지 않습니다!! 무조건 내 지프 차량(🚙)으로 달려가 탑승하세요!!');
+        this.notify('🐻 [비상 경보: 반달가슴곰 출현!!] 도끼 불가!! 무조건 내 지프 차량(🚙)으로 달려가 탑승하세요!!');
       }
     }
 
@@ -713,16 +1051,14 @@
 
       th.lifeTimer -= dt;
 
-      // 플레이어가 지프 차 안에 안전하게 대피한 경우!
       if (p.inJeep) {
         th.outsideJeepTimer += dt;
-        // 차 주변을 서성이다가 물러감
         const dJeep = dist(th.x, th.y, this.jeep.x, this.jeep.y);
-        if (dJeep > 95) {
+        if (dJeep > 155) {
           const dx = (this.jeep.x - th.x) / dJeep;
           const dy = (this.jeep.y - th.y) / dJeep;
-          th.x += dx * 85 * dt;
-          th.y += dy * 85 * dt;
+          th.x += dx * 135 * dt;
+          th.y += dy * 135 * dt;
           th.facing = dx >= 0 ? 1 : -1;
         }
         if (th.outsideJeepTimer >= 2.8) {
@@ -734,30 +1070,28 @@
           this.gainXp(wasBear ? 26 : 15);
           window.NojiAudio.playSfx('discover');
           if (wasBear) {
-            this.addJournal('칠흑 같은 밤, 반달가슴곰이 박지에 나타났으나 간발의 차로 지프 문을 잠그고 대피해 구사일생했다!');
-            this.notify(`🚙 차 문을 단단히 잠가 반달가슴곰이 포기하고 산속으로 돌아갔습니다! 생존 미션 성공! (+${pts} 평온 P)`);
+            this.addJournal('한밤중 반달가슴곰이 박지에 나타났으나 지프 문을 잠그고 대피해 구사일생했다!');
+            this.notify(`🚙 차 문을 단단히 잠가 반달가슴곰이 산속으로 물러갔습니다! 생존 미션 성공! (+${pts} 평온 P)`);
           } else {
-            this.notify(`🚙 차 안으로 대피해 멧돼지가 흥미를 잃고 숲으로 사라졌습니다! (+${pts} 평온 P)`);
+            this.notify(`🚙 지프 안으로 대피해 멧돼지가 숲으로 사라졌습니다! (+${pts} 평온 P)`);
           }
         }
         return;
       }
 
-      // 곰 대피 중 플레이어가 차를 향해 달려와 문 바로 옆(56px 이내)에 닿으면 즉시 탑승!
-      if (th.type === 'bear' && p.pose === 'walk' && dist(p.x, p.y, this.jeep.x, this.jeep.y) < 56) {
+      if (th.type === 'bear' && p.pose === 'walk' && dist(p.x, p.y, this.jeep.x, this.jeep.y) < 98) {
         this.interactJeep();
         return;
       }
 
-      // 멧돼지 도주 성공 판정 (충분히 멀리 따돌리거나 시간 버티기 성공)
       const dPlayer = dist(th.x, th.y, p.x, p.y);
-      if (th.type === 'boar' && (dPlayer > 560 || th.lifeTimer <= 0)) {
+      if (th.type === 'boar' && (dPlayer > 860 || th.lifeTimer <= 0)) {
         th.active = false;
         this.threat = null;
         this.state.serenityPoints += 15;
         this.gainXp(14);
         window.NojiAudio.playSfx('discover');
-        this.notify('🐗 야생 멧돼지를 무사히 따돌렸습니다! 미션 성공 (+15 평온 P)');
+        this.notify('🐗 야생 멧돼지를 무사히 따돌렸습니다! (+15 평온 P)');
         return;
       }
 
@@ -768,16 +1102,14 @@
         return;
       }
 
-      // 넉백 기절 시간
       if (th.stunTimer > 0) {
         th.stunTimer -= dt;
         return;
       }
 
-      // 돌진 패턴 (멧돼지)
       if (th.type === 'boar') {
         th.chargeCooldown -= dt;
-        if (!th.charging && th.windup <= 0 && th.chargeCooldown <= 0 && dPlayer < 240) {
+        if (!th.charging && th.windup <= 0 && th.chargeCooldown <= 0 && dPlayer < 360) {
           th.windup = 0.48;
           window.NojiAudio.playSfx('boarSnort');
         }
@@ -798,8 +1130,7 @@
         }
       }
 
-      // 플레이어 추격 이동
-      const spd = th.type === 'bear' ? 124 : (th.charging ? 186 : 106);
+      const spd = th.type === 'bear' ? 195 : (th.charging ? 285 : 168);
       if (dPlayer > 1) {
         const dx = (p.x - th.x) / dPlayer;
         const dy = (p.y - th.y) / dPlayer;
@@ -815,8 +1146,7 @@
         }
       }
 
-      // 충돌 피격 판정
-      const hitRadius = th.type === 'bear' ? 42 : 34;
+      const hitRadius = th.type === 'bear' ? 68 : 54;
       if (dPlayer < hitRadius && this.hurtFlashTimer <= 0) {
         const dmg = th.type === 'bear' ? 55 : 35;
         p.hp = Math.max(0, (p.hp ?? 100) - dmg);
@@ -826,10 +1156,9 @@
         th.chargeCooldown = 2.2;
         window.NojiAudio.playSfx('hit');
 
-        // 피격 넉백
         if (dPlayer > 0.1) {
-          const kx = p.x + ((p.x - th.x) / dPlayer) * 38;
-          const ky = p.y + ((p.y - th.y) / dPlayer) * 38;
+          const kx = p.x + ((p.x - th.x) / dPlayer) * 58;
+          const ky = p.y + ((p.y - th.y) / dPlayer) * 58;
           if (this.isWalkable(kx, ky)) {
             p.x = kx;
             p.y = ky;
@@ -838,12 +1167,11 @@
 
         this.spawnFloatingText(
           p.x,
-          p.y - 42,
+          p.y - 96,
           th.type === 'bear' ? `💥 곰 습격!! (-${dmg} HP)` : `💥 멧돼지 돌진! (-${dmg} HP)`,
           '#ff5252'
         );
 
-        // 체력 0 도달 -> 중환자실(ICU) 입원 씬 발동!!
         if (p.hp <= 0) {
           this.triggerICUHospitalization(th.type);
         }
@@ -862,39 +1190,36 @@
       p.facing = th.x >= p.x ? 1 : -1;
 
       const d = dist(p.x, p.y, th.x, th.y);
-      if (d > 98) {
-        this.spawnFloatingText(p.x, p.y - 36, '🪓 거리가 조금 멉니다!', '#e0d6c3');
+      if (d > 148) {
+        this.spawnFloatingText(p.x, p.y - 96, '🪓 조금 더 가까이에서 휘두르세요!', '#e0d6c3');
         return true;
       }
 
-      // 반달가슴곰은 도끼 공격 절대 불가 -> 무조건 차로 도망쳐야 함!
       if (th.type === 'bear') {
         window.NojiAudio.playSfx('bearRoar');
         this.screenShake = 0.4;
-        this.spawnFloatingText(th.x, th.y - 48, '🛡️ 도끼가 안 통합니다!! 차(🚙)로 뛰세요!!', '#ff6b6b');
-        this.notify('🐻 반달가슴곰에게는 도끼가 씨알도 안 먹힙니다!! 무조건 지프 차량(🚙)으로 도망치세요!!');
+        this.spawnFloatingText(th.x, th.y - 110, '🛡️ 도끼가 안 통합니다!! 🚙지프로 뛰세요!!', '#ff6b6b');
+        this.notify('🐻 반달가슴곰에게는 도끼가 통하지 않습니다!! 무조건 지프 차량(🚙)으로 도망치세요!!');
         return true;
       }
 
-      // 야생 멧돼지 도끼 타격!
       const dmg = this.state.ownedGear.hultafors_axe ? 2 : 1;
       th.hp -= dmg;
-      th.stunTimer = 0.82;
+      th.stunTimer = 0.85;
       th.charging = false;
       this.screenShake = 0.25;
       window.NojiAudio.playSfx('boarSnort');
 
-      // 멧돼지 넉백
       if (d > 0.1) {
-        const bx = th.x + ((th.x - p.x) / d) * 58;
-        const by = th.y + ((th.y - p.y) / d) * 58;
+        const bx = th.x + ((th.x - p.x) / d) * 88;
+        const by = th.y + ((th.y - p.y) / d) * 88;
         if (this.isWalkable(bx, by)) {
           th.x = bx;
           th.y = by;
         }
       }
 
-      this.spawnFloatingText(th.x, th.y - 42, `🪓 도끼 강타! (-${dmg})`, '#ffd166');
+      this.spawnFloatingText(th.x, th.y - 88, `🪓 그란포스 도끼 강타! (-${dmg})`, '#ffd166');
 
       if (th.hp <= 0) {
         th.active = false;
@@ -904,9 +1229,9 @@
         this.gainMastery('bushcraft', 24);
         this.gainXp(25);
         window.NojiAudio.playSfx('discover');
-        this.spawnFloatingText(p.x, p.y - 46, '🏆 멧돼지 퇴치! (+야생 멧돼지고기 x2)', '#ffe58f');
-        this.addJournal('한밤중 박지를 습격한 야생 멧돼지를 손도끼로 용감하게 물리쳤다! 전리품으로 멧돼지 고기를 얻었다.');
-        this.notify('🐗 도끼로 야생 멧돼지를 물리쳤습니다! [야생 멧돼지 고기 2개] & [+25 평온 P] 획득!');
+        this.spawnFloatingText(p.x, p.y - 104, '🏆 멧돼지 퇴치! (+멧돼지 뒷다리살 x2)', '#ffe58f');
+        this.addJournal('한밤중 박지를 습격한 야생 멧돼지를 도끼로 물리치고 바비큐용 고기를 얻었다!');
+        this.notify('🐗 도끼로 야생 멧돼지를 물리쳤습니다! [야생 멧돼지 뒷다리살 2개] & [+25 평온 P] 획득!');
       }
       return true;
     }
@@ -915,39 +1240,35 @@
       const p = this.state.player;
       if (p.inJeep) {
         if (this.threat && this.threat.active && this.threat.type === 'bear') {
-          this.notify('🐻 아직 차 바로 밖에 반달가슴곰이 있습니다! 곰이 물러갈 때까지 잠시만 기다리세요!');
+          this.notify('🐻 아직 차 바로 밖에 반달가슴곰이 있습니다! 잠시만 기다리면 물러갑니다!');
           return;
         }
         p.inJeep = false;
         p.pose = 'stand';
-        p.x = this.jeep.x + 12;
-        p.y = this.jeep.y + 30;
+        p.x = this.jeep.x + 25;
+        p.y = this.jeep.y + 52;
         window.NojiAudio.playSfx('place');
         this.notify('🚙 지프 문을 열고 다시 노지로 나왔습니다.');
         return;
       }
 
-      // 후레쉬 배터리 시거잭 자동 완충!
       const neededCharge = (p.flashlightBattery ?? 100) < 99;
       p.flashlightBattery = 100;
+      p.inJeep = true;
+      p.targetX = null;
+      p.targetY = null;
+      window.NojiAudio.playSfx('carLock');
 
       if (this.threat && this.threat.active) {
-        p.inJeep = true;
-        p.targetX = null;
-        p.targetY = null;
-        window.NojiAudio.playSfx('carLock');
-        this.spawnFloatingText(this.jeep.x, this.jeep.y - 46, '🔒 철컥! 차 문 잠금 완료!', '#a3f7b5');
-        this.notify('🚙 지프 안으로 재빨리 몸을 피하고 문을 잠갔습니다! 밖의 맹수가 곧 물러갑니다...');
+        const withFam = this.seoyeonEntity ? '가족과 함께 ' : '';
+        this.spawnFloatingText(this.jeep.x, this.jeep.y - 110, '🔒 철컥! 지프 도어 잠금 완료!', '#a3f7b5');
+        this.notify(`🚙 ${withFam}지프 안으로 재빨리 대피해 문을 잠갔습니다! 밖의 맹수가 곧 물러갑니다...`);
       } else {
-        p.inJeep = true;
-        p.targetX = null;
-        p.targetY = null;
-        window.NojiAudio.playSfx('carLock');
-        this.spawnFloatingText(this.jeep.x, this.jeep.y - 44, '🔋 후레쉬 100% 충전 & 차박 휴식', '#ffe599');
+        this.spawnFloatingText(this.jeep.x, this.jeep.y - 106, '🔋 후레쉬 100% 완충 & 지프 탑승', '#ffe599');
         this.notify(
           neededCharge
-            ? '🚙 지프 운전석에 앉아 시거잭으로 후레쉬 배터리를 100% 완충했습니다! ([Space]로 하차)'
-            : '🚙 든든한 내 오프로드 지프에 탑승했습니다. 곰이 나타나면 언제든 이곳으로 대피하세요! ([Space]로 하차)'
+            ? '🚙 지프 시거잭으로 오라이트 후레쉬 배터리를 100% 완충했습니다! ([Space]로 하차)'
+            : '🚙 든든한 구형 지프 체로키에 탑승했습니다. ([Space]로 하차)'
         );
       }
     }
@@ -961,19 +1282,10 @@
       this.state.player.pose = 'stand';
       this.state.player.inJeep = false;
 
-      this.icuState = {
-        active: true,
-        cause: causeType // 'boar' | 'bear'
-      };
-
+      this.icuState = { active: true, cause: causeType };
       const beastName = causeType === 'bear' ? '야생 반달가슴곰' : '야간 야생 멧돼지';
-      this.addJournal(
-        `한밤중에 마주친 [${beastName}]을(를) 제때 피하지 못해 응급 헬기에 실려 중환자실에 입원했다... 온몸에 깁스를 감고 천장만 바라보았다.`
-      );
-
-      if (this.onICU) {
-        this.onICU(causeType);
-      }
+      this.addJournal(`한밤중에 마주친 [${beastName}]을(를) 피하지 못해 중환자실에 입원했다... 온몸에 통깁스를 감았다.`);
+      if (this.onICU) this.onICU(causeType);
     }
 
     dischargeFromICU() {
@@ -982,29 +1294,23 @@
       const copay = Math.min(s.serenityPoints, 10);
       s.serenityPoints -= copay;
 
-      // 다음 날 상쾌한 아침으로 복귀 + 컨디션 회복
       s.day += 1;
-      s.timeOfDay = 7.5;
+      s.timeOfDay = 7.2;
       s.player.hp = 100;
       s.player.flashlightBattery = 100;
       s.player.flashlightOn = false;
-      s.player.x = this.jeep.x + 28;
-      s.player.y = this.jeep.y + 26;
+      s.player.x = this.jeep.x + 40;
+      s.player.y = this.jeep.y + 48;
       s.player.pose = 'stand';
       s.stats.warmth = 90;
       s.stats.satiety = 86;
       s.stats.serenity = 80;
 
       window.NojiAudio.playSfx('discover');
-      this.notify(
-        `🏥 무사히 퇴원하여 ${s.day}일차 아침 박지로 복귀했습니다! (입원 본인부담금 ${copay}P · 후레쉬 100% 완충)`
-      );
+      this.notify(`🏥 무사히 퇴원하여 ${s.day}일차 물안개 아침 박지로 복귀했습니다! (치료비 ${copay}P · 후레쉬 100% 완충)`);
       this.save();
     }
 
-    // ========================================================================
-    // 후레쉬(Flashlight) 토글 & 건전지 교체
-    // ========================================================================
     toggleFlashlight() {
       const p = this.state.player;
       if (!p.flashlightOn && (p.flashlightBattery || 0) <= 0) {
@@ -1014,7 +1320,7 @@
           window.NojiAudio.playSfx('flashlight');
           return true;
         }
-        this.notify('🪫 후레쉬 배터리가 방전되었습니다! 내 지프 차량(🚙)으로 가거나 건전지팩을 보충하세요.');
+        this.notify('🪫 후레쉬 배터리가 방전되었습니다! 내 지프 차량(🚙)으로 가거나 건전지를 교체하세요.');
         return false;
       }
       p.flashlightOn = !p.flashlightOn;
@@ -1024,21 +1330,21 @@
 
     useBatteryPack() {
       if ((this.state.inventory.battery_pack || 0) <= 0) {
-        this.notify('🔋 보유 중인 리튬 건전지팩이 없습니다. 지프 차량(🚙)에서도 무료 충전이 가능합니다!');
+        this.notify('🔋 보유 중인 21700 충전지가 없습니다. 지프 차량(🚙)에서도 무료 충전이 가능합니다!');
         return false;
       }
       this.useItem('battery_pack', 1);
       this.state.player.flashlightBattery = 100;
       window.NojiAudio.playSfx('pickup');
-      this.notify('🔋 새 리튬 건전지를 끼워 후레쉬 배터리가 100% 충전되었습니다!');
+      this.notify('🔋 새 리튬 충전지를 교체해 후레쉬 배터리가 100% 충전되었습니다!');
       return true;
     }
 
     // ========================================================================
-    // 메인 시뮬레이션 업데이트 루프
+    // 메인 시뮬레이션 루프
     // ========================================================================
     update(dt) {
-      if (this.icuState.active) return; // 중환자실 입원 중에는 월드 정지
+      if (this.icuState.active || this.weddingState.active) return;
 
       const s = this.state;
       const p = s.player;
@@ -1047,7 +1353,6 @@
       if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - dt);
       if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 1.4);
 
-      // 1) 시간 및 계절 진행
       const wasNight = this.isNightTime();
       const hoursDelta = (dt * 0.04) * s.timeSpeed;
       const prevHour = Math.floor(s.timeOfDay);
@@ -1076,15 +1381,10 @@
         }
       }
 
-      // 아침이 밝으면 밤 멧돼지는 숲으로 퇴각 & 체력 자연 회복
-      if (prevHour === 5 && Math.floor(s.timeOfDay) === 6) {
-        if (this.threat && this.threat.type === 'boar') {
-          this.threat = null;
-        }
-        this.notify(`🌅 ${s.day}일차 상쾌한 노지의 아침이 밝았습니다.`);
+      if (prevHour === 4 && Math.floor(s.timeOfDay) === 5) {
+        this.notify(`🌫️ 새벽녘 강가와 수면 위로 몽환적인 아침 물안개가 피어오릅니다.`);
       }
 
-      // 후레쉬 배터리 소모 & 지프 내부 충전
       if (p.inJeep) {
         p.flashlightBattery = Math.min(100, (p.flashlightBattery ?? 100) + dt * 25);
         p.hp = Math.min(100, (p.hp ?? 100) + dt * 12);
@@ -1093,16 +1393,15 @@
         p.flashlightBattery = Math.max(0, (p.flashlightBattery ?? 100) - drain * dt);
         if (p.flashlightBattery <= 0) {
           p.flashlightOn = false;
-          this.notify('🪫 후레쉬 배터리가 모두 소모되어 불이 꺼졌습니다! 지프(🚙)에서 충전하거나 건전지를 교체하세요.');
+          this.notify('🪫 후레쉬 배터리가 다 닳았습니다! 지프(🚙)에서 충전하거나 건전지를 교체하세요.');
         }
       }
 
-      // 비전투 시 체력 완만한 자연 회복
       if (!this.threat && (p.hp ?? 100) < 100) {
         p.hp = Math.min(100, (p.hp ?? 100) + dt * 3.5);
       }
 
-      // 2) 화로대 & 난로 연소 시뮬레이션
+      // 화로 연소 (아내 서연이가 동행 중이면 불씨가 꺼지기 직전 가끔 잔가지를 보태줌!)
       const gearList = this.getPlacedGearList();
       let activeFireHeat = 0;
       let maxFireNormalized = 0;
@@ -1112,15 +1411,18 @@
         if (!gInfo || gInfo.category !== 'fire' || !placed.lit) return;
 
         const protectedRain = gInfo.rainProofSelf || this.isCoveredByTarp(placed.x, placed.y);
-        const hasWindscreen = this._hasNearbyGear(placed.x, placed.y, 'windscreen', 95);
+        const hasWindscreen = this._hasNearbyGear(placed.x, placed.y, 'windscreen', 155);
 
-        let burnRate = 0.42 * (gInfo.fuelEfficiency ? 1 / gInfo.fuelEfficiency : 1);
+        let burnRate = 0.40 * (gInfo.fuelEfficiency ? 1 / gInfo.fuelEfficiency : 1);
         if (hasWindscreen) burnRate *= 0.72;
-        if ((s.weather === 'rain' || s.weather === 'snow') && !protectedRain) {
-          burnRate *= 2.6;
-        }
+        if ((s.weather === 'rain' || s.weather === 'snow') && !protectedRain) burnRate *= 2.5;
 
         placed.fuel = Math.max(0, (placed.fuel || 0) - burnRate * dt);
+        if (placed.fuel <= 5 && s.family.married && Math.random() < dt * 0.4) {
+          placed.fuel = 42;
+          this.spawnFloatingText(placed.x, placed.y - 54, '💕 서연이 장작을 보탰어요!', '#ffd6e0');
+        }
+
         if (placed.fuel <= 0) {
           placed.lit = false;
           this.addItem('charcoal', 1);
@@ -1128,8 +1430,8 @@
             this.cleanNodes.push({
               uid: 'clean_' + Date.now(),
               name: '식은 숯재 흔적',
-              x: placed.x + (Math.random() * 34 - 17),
-              y: placed.y + 18 + Math.random() * 14
+              x: placed.x + (Math.random() * 54 - 27),
+              y: placed.y + 28 + Math.random() * 18
             });
           }
           this.notify('🔥 화로의 장작이 다 타올라 참숯 잔불이 남았습니다.');
@@ -1137,48 +1439,45 @@
           const d = dist(p.x, p.y, placed.x, placed.y);
           const norm = clamp(placed.fuel / 100, 0.15, 1.0);
           if (norm > maxFireNormalized) maxFireNormalized = norm;
-          if (d < 190) {
-            activeFireHeat += (gInfo.warmthAura || 28) * (1 - d / 210) * (0.5 + norm * 0.5);
+          if (d < 320) {
+            activeFireHeat += (gInfo.warmthAura || 28) * (1 - d / 350) * (0.5 + norm * 0.5);
           }
         }
       });
 
-      // 3) 플레이어, 맹수 습격, 낚시, 벌목, 야생동물, 이웃 NPC 업데이트
       this._updatePlayer(dt);
+      this._updateFamilyAI(dt);
       this._updateThreat(dt);
       this._updateFishing(dt);
       this._updateChopTask(dt);
       this._updateWildlife(dt);
 
-      // 야간 맹수 스폰 타이머 (불멍 감상 Zen 모드가 아닐 때만 밤에 발동)
       if (isNight && !this.threat && !(window.NojiRenderer && window.NojiRenderer.zenMode) && !p.autoCozy) {
         this.timers.nightThreat -= dt;
         if (this.timers.nightThreat <= 0) {
-          this.timers.nightThreat = 52 + Math.random() * 35;
+          this.timers.nightThreat = 55 + Math.random() * 35;
           this.spawnNightThreat();
         }
       }
 
-      // 간헐적 이웃 캠퍼 NPC 출현 & 퇴장
       if (this.npcVisit && this.npcVisit.active) {
         this.npcVisit.life -= dt;
         if (this.npcVisit.life <= 0) {
-          const info = window.NojiData.NPCS.find((n) => n.id === this.npcVisit.npcId);
+          const name = this.npcVisit.isHeroine
+            ? '한서연'
+            : (window.NojiData.NPCS.find((n) => n.id === this.npcVisit.npcId)?.name || '이웃 캠퍼');
           this.npcVisit = null;
-          this.timers.npcSpawn = 65 + Math.random() * 45;
-          if (info) {
-            this.notify(`👋 멀찍이 머물던 [${info.name}]님이 박지를 깔끔하게 정리하고 다음 여정으로 떠났습니다.`);
-          }
+          this.timers.npcSpawn = 55 + Math.random() * 40;
+          this.notify(`👋 멀찍이 머물던 [${name}]님이 인사를 남기고 다음 노지로 떠났습니다.`);
         }
       } else {
         this.timers.npcSpawn -= dt;
         if (this.timers.npcSpawn <= 0) {
           this.timers.npcSpawn = 45 + Math.random() * 35;
-          this._spawnNPCCamp();
+          this._spawnNPCCamp(false);
         }
       }
 
-      // 4) 컨디션 완만한 변화 & 불멍 평온 포인트
       const envTemp = this.getAmbientTemperature();
       const underCover = this.isCoveredByTarp(p.x, p.y);
       const inShelter = p.pose === 'sleep' || p.inJeep;
@@ -1188,10 +1487,11 @@
       if (s.weather === 'snow' && !underCover && !inShelter) targetWarmth -= 20;
 
       s.stats.warmth += (targetWarmth - s.stats.warmth) * dt * 0.06;
-      s.stats.satiety = clamp(s.stats.satiety - dt * 0.085, 15, 100);
+      s.stats.satiety = clamp(s.stats.satiety - dt * 0.08, 15, 100);
 
       const comfortAura = this._calculateSiteComfort();
-      const serenityTarget = clamp(58 + comfortAura * 0.45 + (activeFireHeat > 8 ? 18 : 0) - this.cleanNodes.length * 6, 30, 100);
+      const familyBonus = (s.family.companionActive ? 8 : 0) + (s.family.hasChild ? 8 : 0);
+      const serenityTarget = clamp(58 + comfortAura * 0.45 + familyBonus + (activeFireHeat > 8 ? 18 : 0) - this.cleanNodes.length * 6, 30, 100);
       s.stats.serenity += (serenityTarget - s.stats.serenity) * dt * 0.08;
 
       this.timers.serenityTick -= dt;
@@ -1207,7 +1507,6 @@
         }
       }
 
-      // 5) 스폰 및 날씨 타이머
       this.timers.forageSpawn -= dt;
       if (this.timers.forageSpawn <= 0) {
         this.timers.forageSpawn = 11 + Math.random() * 7;
@@ -1239,7 +1538,7 @@
 
       for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
         const ft = this.floatingTexts[i];
-        ft.y -= dt * 22;
+        ft.y -= dt * 28;
         ft.life -= dt;
         if (ft.life <= 0) this.floatingTexts.splice(i, 1);
       }
@@ -1265,8 +1564,7 @@
       if (p.inJeep) return;
 
       const keys = window.NojiInput ? window.NojiInput.keys : {};
-      let mx = 0;
-      let my = 0;
+      let mx = 0, my = 0;
       if (keys.KeyW || keys.ArrowUp) my -= 1;
       if (keys.KeyS || keys.ArrowDown) my += 1;
       if (keys.KeyA || keys.ArrowLeft) mx -= 1;
@@ -1277,8 +1575,8 @@
         my += window.NojiInput.joyY;
       }
 
-      // 위기 상황에서는 아드레날린 질주 속도로 살짝 빨라짐!
-      const speed = this.threat ? 152 : 140;
+      // DNF 스케일에 맞춘 시원시원하고 자연스러운 이동 속도
+      const speed = this.threat ? 245 : 220;
 
       if (Math.hypot(mx, my) > 0.05) {
         p.targetX = null;
@@ -1291,14 +1589,13 @@
         if (this.chopTask.active) this.chopTask.active = false;
 
         const len = Math.hypot(mx, my);
-        // 키보드/조이스틱 이동 시 마우스를 최근에 안 움직였으면 이동 방향으로 후레쉬 각도 보정
         if (!window.NojiInput?.mouseMovedRecently) {
           p.aimAngle = Math.atan2(my, mx);
         }
         this._tryMovePlayer(p.x + (mx / len) * speed * dt, p.y + (my / len) * speed * dt, mx);
       } else if (p.targetX !== null && p.targetY !== null) {
         const d = dist(p.x, p.y, p.targetX, p.targetY);
-        if (d < 8) {
+        if (d < 12) {
           p.targetX = null;
           p.targetY = null;
           if (p.pose === 'walk') p.pose = 'stand';
@@ -1323,18 +1620,16 @@
         }
       } else {
         if (p.pose === 'walk') p.pose = 'stand';
-        if (p.autoCozy && !this.threat) {
-          this._updateAutoCozyAI(dt);
-        }
+        if (p.autoCozy && !this.threat) this._updateAutoCozyAI(dt);
       }
 
       if (p.pose === 'walk') {
         this.timers.footprint -= dt;
         if (this.timers.footprint <= 0) {
-          this.timers.footprint = 0.24;
+          this.timers.footprint = 0.22;
           const tType = this.getTerrainType(p.x, p.y);
           if (tType === 'sand' || tType === 'pebble' || this.getCurrentSpot().id === 'daegwallyeong_snow') {
-            this.footprints.push({ x: p.x, y: p.y + 10, alpha: 0.55 });
+            this.footprints.push({ x: p.x, y: p.y + 12, alpha: 0.55 });
           }
         }
       }
@@ -1346,19 +1641,15 @@
       if (dirX > 0.05) p.facing = 1;
 
       if (this.isWalkable(nx, ny)) {
-        p.x = nx;
-        p.y = ny;
-        p.pose = 'walk';
+        p.x = nx; p.y = ny; p.pose = 'walk';
         return true;
       }
       if (this.isWalkable(nx, p.y)) {
-        p.x = nx;
-        p.pose = 'walk';
+        p.x = nx; p.pose = 'walk';
         return true;
       }
       if (this.isWalkable(p.x, ny)) {
-        p.y = ny;
-        p.pose = 'walk';
+        p.y = ny; p.pose = 'walk';
         return true;
       }
       return false;
@@ -1384,7 +1675,7 @@
       if (firepit && (!firepit.lit || (firepit.fuel || 0) < 35)) {
         const hasFuel = this.getBestFuelInInventory();
         if (hasFuel) {
-          this.movePlayerTo(firepit.x - 24, firepit.y + 8, () => this.tendFire(firepit.uid));
+          this.movePlayerTo(firepit.x - 42, firepit.y + 10, () => this.tendFire(firepit.uid));
           return;
         } else if (this.forageNodes.length > 0) {
           const fuelNode = this.forageNodes.find((n) => ['twig', 'pinecone', 'driftwood', 'birch_bark'].includes(n.itemId)) || this.forageNodes[0];
@@ -1396,14 +1687,14 @@
       if (s.stats.satiety < 58 && firepit && firepit.lit) {
         const cookable = window.NojiData.RECIPES.find((r) => this.canCookRecipe(r.id));
         if (cookable) {
-          this.movePlayerTo(firepit.x - 26, firepit.y + 10, () => this.cookRecipe(cookable.id));
+          this.movePlayerTo(firepit.x - 42, firepit.y + 12, () => this.cookRecipe(cookable.id));
           return;
         }
       }
 
-      const chair = gearList.find((g) => ['low_chair', 'hammock'].includes(g.gearId));
+      const chair = gearList.find((g) => this.getGearInfo(g.gearId)?.isChair);
       if (p.pose !== 'sit' && chair && Math.random() < 0.68) {
-        this.movePlayerTo(chair.x, chair.y + 4, () => this.sitOnGear(chair.uid));
+        this.movePlayerTo(chair.x, chair.y + 6, () => this.sitOnGear(chair.uid));
       } else if (p.pose === 'sit' && Math.random() < 0.22 && this.forageNodes.length > 0) {
         p.pose = 'stand';
         p.seatedUid = null;
@@ -1423,31 +1714,28 @@
         p.seatedUid = null;
       }
       if (this.fishing.active) this.cancelFishing();
-      p.targetX = clamp(tx, 80, this.width - 80);
-      p.targetY = clamp(ty, 90, this.height - 80);
+      p.targetX = clamp(tx, 110, this.width - 110);
+      p.targetY = clamp(ty, 140, this.height - 100);
       this._pendingArriveCallback = onArrive || null;
     }
 
     // ========================================================================
-    // 주변 상호작용 우선순위 (차량 대피 / 맹수 도끼 공격 / NPC / 동물 1회 교감 등)
+    // 주변 상호작용
     // ========================================================================
     interactNearest() {
       const p = this.state.player;
 
-      // 지프 탑승 중이면 하차 시도
       if (p.inJeep) {
         this.interactJeep();
         return;
       }
 
-      // 지프 차량 바로 옆이고 맹수 위기 상황이거나 평상시 지프 근처일 때
-      if (dist(p.x, p.y, this.jeep.x, this.jeep.y) < 88) {
+      if (dist(p.x, p.y, this.jeep.x, this.jeep.y) < 135) {
         this.interactJeep();
         return;
       }
 
-      // 야생 멧돼지/곰이 가까이 있을 때 Space를 누르면 즉시 도끼 휘두르기!
-      if (this.threat && this.threat.active && dist(p.x, p.y, this.threat.x, this.threat.y) < 115) {
+      if (this.threat && this.threat.active && dist(p.x, p.y, this.threat.x, this.threat.y) < 165) {
         this.attackThreatWithAxe();
         return;
       }
@@ -1461,8 +1749,14 @@
         return;
       }
 
-      // 이웃 캠퍼 NPC 근처면 모닥불 교류 창 열기!
-      if (this.npcVisit && this.npcVisit.active && dist(p.x, p.y, this.npcVisit.x, this.npcVisit.y) < 95) {
+      // 동행 중인 서연이 근처 상호작용
+      if (this.seoyeonEntity && dist(p.x, p.y, this.seoyeonEntity.x, this.seoyeonEntity.y) < 105) {
+        this.interactHeroine();
+        return;
+      }
+
+      // 원거리 캠퍼(또는 솔로 백패커 시절 서연이) 근처 상호작용
+      if (this.npcVisit && this.npcVisit.active && dist(p.x, p.y, this.npcVisit.x, this.npcVisit.y) < 140) {
         this.interactNPC();
         return;
       }
@@ -1473,20 +1767,19 @@
         return;
       }
 
-      const nearClean = this.cleanNodes.find((c) => dist(p.x, p.y, c.x, c.y) < 58);
+      const nearClean = this.cleanNodes.find((c) => dist(p.x, p.y, c.x, c.y) < 90);
       if (nearClean) {
         this.cleanSiteNode(nearClean.uid);
         return;
       }
 
-      // 아직 인사 나누지 않은(!w.interacted) 동물만 Space 대상에 포함!
-      const nearWild = this.wildlifeEntities.find((w) => !w.interacted && dist(p.x, p.y, w.x, w.y) < 85);
+      const nearWild = this.wildlifeEntities.find((w) => !w.interacted && dist(p.x, p.y, w.x, w.y) < 115);
       if (nearWild) {
         this.observeWildlife(nearWild.uid);
         return;
       }
 
-      const nearForage = this.forageNodes.find((f) => dist(p.x, p.y, f.x, f.y) < 58);
+      const nearForage = this.forageNodes.find((f) => dist(p.x, p.y, f.x, f.y) < 90);
       if (nearForage) {
         this.collectForage(nearForage.uid);
         return;
@@ -1494,7 +1787,7 @@
 
       const gearList = this.getPlacedGearList();
       let closestGear = null;
-      let minGD = 68;
+      let minGD = 105;
       gearList.forEach((g) => {
         const d = dist(p.x, p.y, g.x, g.y);
         if (d < minGD) {
@@ -1513,19 +1806,102 @@
         return;
       }
 
-      const nearTree = this.trees.find((t) => dist(p.x, p.y, t.x, t.y) < 68);
+      const nearTree = this.trees.find((t) => dist(p.x, p.y, t.x, t.y) < 110);
       if (nearTree) {
         this.startChopTree(nearTree);
         return;
       }
 
-      // 아무 오브젝트도 없지만 밤에 멧돼지가 멀리 있다면 허공 도끼 견제 스윙 가능
       if (this.threat && this.threat.active) {
         this.attackThreatWithAxe();
         return;
       }
 
-      this.notify('🌿 주변의 채집물, 지프(🚙), 화로대, 물가, 이웃 캠퍼를 클릭하거나 [Space]를 눌러보세요.');
+      this.notify('🌿 주변의 채집물, 지프(🚙), 화로, 체어, 서연·이웃 캠퍼를 클릭하거나 [Space]를 눌러보세요.');
+    }
+
+    _spawnForageNode() {
+      if (this.forageNodes.length >= 26) return;
+      const spot = this.getCurrentSpot();
+      const pool = spot.foragePool;
+      const itemId = pool[Math.floor(Math.random() * pool.length)];
+
+      for (let tries = 0; tries < 25; tries++) {
+        const x = 160 + Math.random() * (this.width - 320);
+        const y = 180 + Math.random() * (this.height - 320);
+        const wf = this.getWaterFactor(x, y);
+
+        if (itemId === 'clam' || itemId === 'driftwood') {
+          if (wf < -0.55 || wf > 0.1) continue;
+        } else if (wf > -0.15) {
+          continue;
+        }
+        if (dist(x, y, CAMP_CENTER.x, CAMP_CENTER.y) < 190) continue;
+        if (dist(x, y, this.jeep.x, this.jeep.y) < 130) continue;
+
+        this.forageNodes.push({
+          uid: 'forage_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          itemId,
+          x,
+          y,
+          bob: Math.random() * Math.PI * 2
+        });
+        return;
+      }
+    }
+
+    _spawnWildlife() {
+      if (this.wildlifeEntities.length >= 5) return;
+      const spot = this.getCurrentSpot();
+      const isNight = this.isNightTime();
+      const isDawnDusk = (this.state.timeOfDay >= 5 && this.state.timeOfDay <= 8.5) ||
+        (this.state.timeOfDay >= 17 && this.state.timeOfDay <= 20);
+
+      const candidates = spot.wildlifePool.filter((wid) => {
+        const w = window.NojiData.WILDLIFE[wid];
+        if (!w) return false;
+        if (w.time === 'night' && !isNight) return false;
+        if (w.time === 'day' && isNight) return false;
+        if (w.time === 'dawn_dusk' && !isDawnDusk && Math.random() < 0.6) return false;
+        if (w.rarity >= 3 && this.cleanNodes.length > 2) return false;
+        return true;
+      });
+
+      if (!candidates.length) return;
+      const wid = candidates[Math.floor(Math.random() * candidates.length)];
+      const info = window.NojiData.WILDLIFE[wid];
+
+      for (let tries = 0; tries < 20; tries++) {
+        const x = 220 + Math.random() * (this.width - 440);
+        const y = 220 + Math.random() * (this.height - 420);
+        const wf = this.getWaterFactor(x, y);
+        if (wid === 'otter' || wid === 'sand_crab' || wid === 'kingfisher') {
+          if (wf < -0.45 || wf > 0.12) continue;
+        } else if (wf > -0.05) {
+          continue;
+        }
+        if (dist(x, y, this.state.player.x, this.state.player.y) < 220) continue;
+
+        this.wildlifeEntities.push({
+          uid: 'wild_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          id: wid,
+          x,
+          y,
+          vx: 0,
+          vy: 0,
+          facing: Math.random() < 0.5 ? -1 : 1,
+          life: 50 + Math.random() * 55,
+          moveTimer: 1 + Math.random() * 3,
+          observed: Boolean(this.state.compendium.wildlife[wid]),
+          interacted: false,
+          hop: 0
+        });
+
+        if (!this.state.compendium.wildlife[wid] && info.rarity >= 3) {
+          this.notify(`🦌 박지 근처에 희귀한 손님 [${info.name}]이(가) 조용히 찾아왔습니다!`);
+        }
+        return;
+      }
     }
 
     collectForage(uid) {
@@ -1544,7 +1920,7 @@
       this.gainMastery('bushcraft', 8);
       this.gainXp(6);
       window.NojiAudio.playSfx('pickup');
-      this.spawnFloatingText(node.x, node.y - 14, `${itemInfo.icon} ${itemInfo.name} +${qty}`, '#f3e5ab');
+      this.spawnFloatingText(node.x, node.y - 24, `${itemInfo.icon} ${itemInfo.name} +${qty}`, '#f3e5ab');
     }
 
     startChopTree(tree) {
@@ -1583,13 +1959,13 @@
         this.gainMastery('bushcraft', 14);
         this.gainXp(10);
         const item = window.NojiData.ITEMS[logId];
-        this.spawnFloatingText(this.state.player.x, this.state.player.y - 28, `🪓 ${item.name} +${qty}`, '#ffd280');
+        this.spawnFloatingText(this.state.player.x, this.state.player.y - 90, `🪓 ${item.name} +${qty}`, '#ffd280');
       }
     }
 
     splitLogsToFirewood(logType) {
       if ((this.state.inventory[logType] || 0) < 1) {
-        this.notify('🪵 팰 수 있는 통나무가 없습니다. 숲의 나무에서 통나무를 먼저 구해보세요!');
+        this.notify('🪵 팰 수 있는 원목이 없습니다. 숲의 나무에서 원목을 먼저 구해보세요!');
         return false;
       }
       this.useItem(logType, 1);
@@ -1601,14 +1977,14 @@
       this.gainXp(9);
       window.NojiAudio.playSfx('chop');
       const outInfo = window.NojiData.ITEMS[outId];
-      this.spawnFloatingText(this.state.player.x, this.state.player.y - 26, `🪓 ${outInfo.name} +${count}`, '#ffb76b');
-      this.notify(`🪓 통나무를 경쾌하게 쪼개어 [${outInfo.name} ${count}개]를 만들었습니다!`);
+      this.spawnFloatingText(this.state.player.x, this.state.player.y - 88, `🪓 ${outInfo.name} +${count}`, '#ffb76b');
+      this.notify(`🪓 그란포스 도끼질로 [${outInfo.name} ${count}개]를 쪼갰습니다!`);
       return true;
     }
 
     carveFeatherstick() {
       if (!this.state.ownedGear.bush_knife) {
-        this.notify('🗡️ 페더스틱을 깎으려면 [풀탱 부시크래프트 나이프]가 필요합니다.');
+        this.notify('🗡️ 페더스틱을 깎으려면 [모라나이프 가버그]가 필요합니다.');
         return false;
       }
       const src = (this.state.inventory.firewood || 0) > 0 ? 'firewood' : ((this.state.inventory.birch_firewood || 0) > 0 ? 'birch_firewood' : null);
@@ -1621,7 +1997,7 @@
       this.gainMastery('bushcraft', 15);
       this.gainXp(10);
       window.NojiAudio.playSfx('pickup');
-      this.notify('🪶 장작 결을 따라 얇고 고운 [페더스틱 2개]를 깎았습니다!');
+      this.notify('🪶 모라나이프로 얇고 고운 [페더스틱 2개]를 깎았습니다!');
       return true;
     }
 
@@ -1653,15 +2029,16 @@
 
       this.gainMastery('bushcraft', 9);
       this.gainXp(8);
+      this._checkCoupleAndChildMissions('fire', fuelId);
 
       if (!wasLit) {
         window.NojiAudio.playSfx('spark');
         setTimeout(() => window.NojiAudio.playSfx('fireLight'), 120);
-        this.spawnFloatingText(placed.x, placed.y - 26, '🔥 파이어스틸 착화 성공!', '#ff9d5c');
+        this.spawnFloatingText(placed.x, placed.y - 52, '🔥 파이어스틸 착화 성공!', '#ff9d5c');
         this.notify(`🔥 파이어스틸 불꽃으로 [${gInfo.name}]에 따뜻한 불을 지폈습니다!`);
       } else {
         window.NojiAudio.playSfx('fireLight');
-        this.spawnFloatingText(placed.x, placed.y - 26, `🔥 ${item.name} 투입 (${Math.round(placed.fuel)}%)`, '#ffc278');
+        this.spawnFloatingText(placed.x, placed.y - 52, `🔥 ${item.name} 투입 (${Math.round(placed.fuel)}%)`, '#ffc278');
       }
     }
 
@@ -1673,7 +2050,7 @@
 
       if (gInfo.category === 'fire') {
         this.tendFire(uid);
-      } else if (gInfo.id === 'low_chair' || gInfo.id === 'hammock') {
+      } else if (gInfo.isChair) {
         this.sitOnGear(uid);
       } else if (gInfo.category === 'shelter') {
         if (this.threat && this.threat.active && this.threat.type === 'bear') {
@@ -1686,7 +2063,7 @@
       } else if (gInfo.id === 'wood_table') {
         if (window.NojiUI) window.NojiUI.openModal('cook');
       } else {
-        this.notify(`${gInfo.icon} [${gInfo.name}]이(가) 박지를 든든하게 밝혀주고 있습니다.`);
+        this.notify(`${gInfo.icon} [${gInfo.name}]이(가) 박지의 품격을 높여주고 있습니다.`);
       }
     }
 
@@ -1694,37 +2071,32 @@
       if (this.threat && this.threat.active) return;
       const placed = this.getPlacedGearList().find((g) => g.uid === uid);
       if (!placed) return;
+      const gInfo = this.getGearInfo(placed.gearId);
       const p = this.state.player;
       p.x = placed.x;
-      p.y = placed.y + 3;
-      // 가장 가까운 화로 방향 바라보기
+      p.y = placed.y + 4;
       const fire = this.getPlacedGearList().find((f) => this.getGearInfo(f.gearId)?.category === 'fire');
       if (fire) p.facing = fire.x >= p.x ? 1 : -1;
       p.pose = 'sit';
       p.holding = 'mug';
       p.seatedUid = uid;
       window.NojiAudio.playSfx('place');
-      this.spawnFloatingText(p.x, p.y - 32, '☕ 불멍 휴식 중...', '#ffe3a3');
+      this.spawnFloatingText(p.x, p.y - 96, `☕ ${gInfo ? gInfo.name.split('(')[0].trim() : '체어'} 불멍 휴식`, '#ffe3a3');
     }
 
     restInShelter(uid) {
       const placed = this.getPlacedGearList().find((g) => g.uid === uid);
       if (!placed) return;
-      // 차박 루프탑 텐트는 차량처럼 곰 방어도 가능!
-      if (placed.gearId === 'car_rooftop' && this.threat && this.threat.active) {
-        this.interactJeep();
-        return;
-      }
       const p = this.state.player;
       p.x = placed.x;
-      p.y = placed.y + 8;
+      p.y = placed.y + 12;
       p.pose = 'sleep';
       p.seatedUid = uid;
       window.NojiAudio.playSfx('place');
       this.state.stats.warmth = clamp(this.state.stats.warmth + 18, 0, 100);
       this.state.stats.serenity = clamp(this.state.stats.serenity + 12, 0, 100);
-      this.spawnFloatingText(p.x, p.y - 36, '⛺ 텐트 속 포근한 휴식', '#ffd996');
-      this.notify('⛺ 텐트 안 침낭 속에 누워 바람 소리를 듣습니다. (이동 키를 누르면 밖으로 나옵니다)');
+      this.spawnFloatingText(p.x, p.y - 92, '⛺ 텐트 속 아늑한 휴식', '#ffd996');
+      this.notify('⛺ 텐트 안 에어매트 위에 누워 자연의 소리를 듣습니다. (이동 키를 누르면 밖으로 나옵니다)');
     }
 
     sleepUntilMorning() {
@@ -1734,7 +2106,7 @@
       }
       const s = this.state;
       s.day += s.timeOfDay > 6.5 ? 1 : 0;
-      s.timeOfDay = 6.3;
+      s.timeOfDay = 5.8; // 물안개가 피어오르는 새벽녘 05:48 기상!
       this._remindedFlashlightTonight = false;
       s.stats.warmth = 95;
       s.stats.serenity = 96;
@@ -1742,14 +2114,11 @@
       s.player.pose = 'stand';
       s.player.inJeep = false;
       this._rollWeather();
-      this.addJournal(`${s.day}일차 새벽, 텐트 지퍼를 열자 맑은 아침 공기와 새소리가 반겨주었다.`);
+      this.addJournal(`${s.day}일차 새벽, 텐트 지퍼를 열자 물가 위로 신비로운 아침 물안개가 피어오르고 있었다.`);
       window.NojiAudio.playSfx('discover');
-      this.notify(`🌅 포근하게 숙면하고 ${s.day}일차 상쾌한 새벽 6시 18분에 눈을 떴습니다!`);
+      this.notify(`🌅 포근히 숙면하고 ${s.day}일차 새벽 05:48 물안개 피는 아침에 눈을 떴습니다!`);
     }
 
-    // ========================================================================
-    // 요리, 낚시, 동물 교감(1회 제한!), 별자리, LNT
-    // ========================================================================
     hasLitFire() {
       return this.getPlacedGearList().some((g) => {
         const info = this.getGearInfo(g.gearId);
@@ -1776,7 +2145,7 @@
       const r = window.NojiData.RECIPES.find((x) => x.id === recipeId);
       if (!r) return false;
       if (r.needFire && !this.hasLitFire()) {
-        this.notify('🔥 먼저 화로대나 화목난로에 불을 피워주세요!');
+        this.notify('🔥 먼저 화로대나 위너웰 난로에 불을 피워주세요!');
         return false;
       }
       if (!this.canCookRecipe(recipeId)) {
@@ -1796,7 +2165,7 @@
       const hasGriddle = Boolean(this.state.ownedGear.cast_griddle);
       const hasTable = this.getPlacedGearList().some((g) => g.gearId === 'wood_table');
       const cookLv = this.getMasteryLevel('cooking');
-      let mult = 1 + (hasGriddle ? 0.25 : 0) + (hasTable ? 0.15 : 0) + (cookLv - 1) * 0.08;
+      let mult = 1 + (hasGriddle ? 0.25 : 0) + (hasTable ? 0.2 : 0) + (cookLv - 1) * 0.08;
       if (r.rainBonus && (this.state.weather === 'rain' || this.state.weather === 'snow')) mult *= r.rainBonus;
 
       const wGain = Math.round(r.warmth * mult);
@@ -1816,22 +2185,28 @@
       this.gainMastery('cooking', 18);
       this.gainXp(r.xp + (isFirst ? 15 : 0));
 
+      // 서연이가 곁에 있을 때 요리하면 호감도 자연 상승!
+      if (this.isSeoyeonPresent() && !this.state.family.married) {
+        this.gainAffection(hasGriddle ? 8 : 6, `[${r.name}] 향기에 서연님이 미소 짓습니다`);
+      }
+      this._checkCoupleAndChildMissions('cook', r.id);
+
       window.NojiAudio.playSfx('cook');
-      this.spawnFloatingText(this.state.player.x, this.state.player.y - 34, `${r.icon} ${r.name} 완성! (+${pts} 평온)`, '#ffe099');
+      this.spawnFloatingText(this.state.player.x, this.state.player.y - 96, `${r.icon} ${r.name} 완성! (+${pts} 평온)`, '#ffe099');
 
       if (isFirst) {
-        this.addJournal(`모닥불 위에서 처음으로 [${r.name}]을(를) 만들어 맛보았다.`);
+        this.addJournal(`모닥불 위에서 처음으로 [${r.name}]을(를) 완성했다.`);
         this.notify(`🍳 첫 요리 도감 등록! [${r.name}] 완성 (+${pts} 평온 포인트)`);
       } else {
-        this.notify(`${r.icon} 따뜻한 [${r.name}]을(를) 즐겼습니다! (포만감 +${satGain}, 온기 +${wGain})`);
+        this.notify(`${r.icon} 따뜻한 [${r.name}]을(를) 즐겼습니다!`);
       }
 
       if (this.cleanNodes.length < 3 && Math.random() < 0.35) {
         this.cleanNodes.push({
           uid: 'clean_' + Date.now(),
           name: '식사 후 정리할 흔적',
-          x: this.state.player.x + (Math.random() * 40 - 20),
-          y: this.state.player.y + 18
+          x: this.state.player.x + (Math.random() * 60 - 30),
+          y: this.state.player.y + 24
         });
       }
       return true;
@@ -1839,17 +2214,17 @@
 
     canFishAt(x, y) {
       const wf = this.getWaterFactor(x, y);
-      return wf > -0.55 && wf <= 0.16;
+      return wf > -0.58 && wf <= 0.16;
     }
 
     startFishing() {
       const p = this.state.player;
       let bestX = p.x;
-      let bestY = p.y + 70;
+      let bestY = p.y + 120;
       let bestWf = -99;
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
-        const tx = p.x + Math.cos(a) * 82;
-        const ty = p.y + Math.sin(a) * 82;
+        const tx = p.x + Math.cos(a) * 135;
+        const ty = p.y + Math.sin(a) * 135;
         const wf = this.getWaterFactor(tx, ty);
         if (wf > bestWf) {
           bestWf = wf;
@@ -1859,7 +2234,7 @@
       }
 
       if (bestWf < 0.05) {
-        this.notify('🎣 물가에 조금만 더 가까이 다가가 낚싯대를 드리워보세요!');
+        this.notify('🎣 물가에 조금만 더 가까이 다가가 시마노 낚싯대를 드리워보세요!');
         return false;
       }
 
@@ -1867,7 +2242,7 @@
       p.facing = bestX >= p.x ? 1 : -1;
       const hasProRod = Boolean(this.state.ownedGear.pro_rod);
       const fishLv = this.getMasteryLevel('fishing');
-      const waitSec = Math.max(2.5, (5.5 + Math.random() * 5.0) - (hasProRod ? 2.0 : 0) - (fishLv - 1) * 0.35);
+      const waitSec = Math.max(2.5, (5.2 + Math.random() * 4.5) - (hasProRod ? 2.0 : 0) - (fishLv - 1) * 0.35);
 
       this.fishing = {
         active: true,
@@ -1879,7 +2254,7 @@
       };
 
       window.NojiAudio.playSfx('splash');
-      this.spawnFloatingText(bestX, bestY - 12, '🎣 찌 드리우기...', '#a8e6ff');
+      this.spawnFloatingText(bestX, bestY - 18, '🎣 찌 드리우기...', '#a8e6ff');
       this.notify('🎣 수면 위로 찌를 드리웠습니다. 찌가 잠기면 [클릭] 또는 [Space]로 챔질하세요!');
       return true;
     }
@@ -1892,7 +2267,7 @@
         this.fishing.phase = 'bite';
         this.fishing.timer = 3.2;
         window.NojiAudio.playSfx('bite');
-        this.spawnFloatingText(this.fishing.bobberX, this.fishing.bobberY - 18, '❗ 입질이다! [클릭 / Space]', '#ffdf6b');
+        this.spawnFloatingText(this.fishing.bobberX, this.fishing.bobberY - 24, '❗ 입질이다! [클릭 / Space]', '#ffdf6b');
 
         if (this.state.player.autoCozy) {
           setTimeout(() => {
@@ -1902,7 +2277,7 @@
       } else if (this.fishing.phase === 'bite' && this.fishing.timer <= 0) {
         this.fishing.phase = 'waiting';
         this.fishing.timer = 4.0 + Math.random() * 3.5;
-        this.spawnFloatingText(this.fishing.bobberX, this.fishing.bobberY - 14, '💧 물고기가 미끼만 건드리고 갔네요...', '#cde6f5');
+        this.spawnFloatingText(this.fishing.bobberX, this.fishing.bobberY - 18, '💧 물고기가 미끼만 건드리고 갔네요...', '#cde6f5');
       }
     }
 
@@ -1911,8 +2286,9 @@
       const spot = this.getCurrentSpot();
       const pool = spot.fishPool.slice();
       const hasProRod = Boolean(this.state.ownedGear.pro_rod);
+      const isDawnMist = this.isDawnMistTime() || this.state.weather === 'mist';
 
-      if ((this.state.weather === 'mist' || hasProRod) && Math.random() < 0.08 && !pool.includes('golden_carp')) {
+      if ((isDawnMist || hasProRod) && Math.random() < 0.12 && !pool.includes('golden_carp')) {
         pool.push('golden_carp');
       }
 
@@ -1928,8 +2304,10 @@
       this.gainMastery('fishing', 18);
       this.gainXp(isFirst ? 24 : 12);
 
+      this._checkCoupleAndChildMissions('fish', fishId);
+
       window.NojiAudio.playSfx(isFirst ? 'discover' : 'splash');
-      this.spawnFloatingText(this.state.player.x, this.state.player.y - 34, `${item.icon} ${item.name} 낚음! (+${pts} 평온)`, '#9ef0ff');
+      this.spawnFloatingText(this.state.player.x, this.state.player.y - 96, `${item.icon} ${item.name} 낚음! (+${pts} 평온)`, '#9ef0ff');
 
       if (isFirst) {
         this.addJournal(`${spot.name} 물가에서 처음으로 [${item.name}]을(를) 낚아 올렸다!`);
@@ -1958,11 +2336,10 @@
         if (w.moveTimer <= 0) {
           w.moveTimer = 2.0 + Math.random() * 3.5;
           if (Math.random() < 0.45) {
-            w.vx = 0;
-            w.vy = 0;
+            w.vx = 0; w.vy = 0;
           } else {
             const ang = Math.random() * Math.PI * 2;
-            const spd = w.id === 'firefly' ? 18 : 26;
+            const spd = w.id === 'firefly' ? 26 : 38;
             w.vx = Math.cos(ang) * spd;
             w.vy = Math.sin(ang) * spd;
             if (Math.abs(w.vx) > 2) w.facing = w.vx > 0 ? 1 : -1;
@@ -1971,17 +2348,14 @@
         const nx = w.x + w.vx * dt;
         const ny = w.y + w.vy * dt;
         if (this.isWalkable(nx, ny)) {
-          w.x = nx;
-          w.y = ny;
+          w.x = nx; w.y = ny;
         } else {
-          w.vx = -w.vx;
-          w.vy = -w.vy;
+          w.vx = -w.vx; w.vy = -w.vy;
         }
         if (Math.hypot(w.vx, w.vy) > 1) w.hop += dt * 8;
       }
     }
 
-    // 동물 1마리당 방문 시 딱 1회만 교감 보상을 받도록 수정! (스페이스바 연타 버그 완벽 해결)
     observeWildlife(uid) {
       const w = this.wildlifeEntities.find((x) => x.uid === uid);
       if (!w) return;
@@ -1989,7 +2363,7 @@
       if (!info) return;
 
       if (w.interacted) {
-        this.spawnFloatingText(w.x, w.y - 26, '💚 평화롭게 쉬는 중', '#c9f5c4');
+        this.spawnFloatingText(w.x, w.y - 34, '💚 평화롭게 쉬는 중', '#c9f5c4');
         this.notify(`🐾 이미 반갑게 인사를 나눈 [${info.name}]입니다.`);
         return;
       }
@@ -2006,13 +2380,13 @@
       this.gainXp(isFirst ? 28 : 10);
 
       window.NojiAudio.playSfx('discover');
-      this.spawnFloatingText(w.x, w.y - 28, `💚 ${info.name} 교감 (+${pts} 평온)`, '#b8f5b1');
+      this.spawnFloatingText(w.x, w.y - 36, `💚 ${info.name} 교감 (+${pts} 평온)`, '#b8f5b1');
 
       if (isFirst) {
-        this.addJournal(`숨을 죽이고 지켜보던 중 야생의 [${info.name}]와(과) 눈이 마주쳤다. 소중한 순간을 일지에 남겼다.`);
+        this.addJournal(`야생의 [${info.name}]와(과) 조용히 눈인사를 나누고 일지에 기록했다.`);
         this.notify(`🦌 야생동물 도감 새 기록! [${info.name}] (+${pts} 평온, 자연친화도 +6)`);
       } else {
-        this.notify(`${info.icon} [${info.name}]와(과) 조용히 눈인사를 나누었습니다 (+${pts} 평온).`);
+        this.notify(`${info.icon} [${info.name}]와(과) 눈인사를 나누었습니다 (+${pts} 평온).`);
       }
     }
 
@@ -2020,21 +2394,23 @@
       const star = window.NojiData.STARS.find((s) => s.id === starId);
       if (!star) return false;
       const isFirst = !this.state.compendium.stars[starId];
+      this._checkCoupleAndChildMissions('stargaze', starId);
+
       if (!isFirst) {
-        this.notify(`✨ 밤하늘에서 이미 도감에 기록한 [${star.name}]이(가) 고요히 빛나고 있습니다.`);
+        this.notify(`✨ 밤하늘에서 [${star.name}]이(가) 고요히 빛나고 있습니다.`);
         return true;
       }
       this.state.compendium.stars[starId] = 1;
 
       const hasScope = this.getPlacedGearList().some((g) => g.gearId === 'telescope');
-      const pts = Math.round(16 * (hasScope ? 1.4 : 1));
+      const pts = Math.round(16 * (hasScope ? 1.5 : 1));
       this.state.serenityPoints += pts;
       this.state.harmony += 5;
       this.gainMastery('nature', 18);
       this.gainXp(26);
 
       window.NojiAudio.playSfx('discover');
-      this.addJournal(`깊은 밤하늘을 올려다보며 [${star.name}]의 별빛을 선명하게 관측했다.`);
+      this.addJournal(`밤하늘을 올려다보며 [${star.name}]의 별빛을 관측했다.`);
       this.notify(`🌌 별자리 도감 등록! [${star.name}] 관측 성공 (+${pts} 평온 포인트)`);
       return true;
     }
@@ -2054,14 +2430,16 @@
       this.state.serenityPoints += pts;
       this.gainMastery('lnt', 22);
       this.gainXp(14);
+      this._checkCoupleAndChildMissions('lnt', 'clean');
 
       window.NojiAudio.playSfx('discover');
-      this.spawnFloatingText(node.x, node.y - 20, `🌱 클린 노지 실천! (친화도 +${harmonyGain})`, '#9ef7a7');
+      this.spawnFloatingText(node.x, node.y - 32, `🌱 클린 노지 실천! (친화도 +${harmonyGain})`, '#9ef7a7');
       this.notify(`🌱 [${node.name}]을(를) 깨끗이 정리했습니다! (자연친화도 +${harmonyGain})`);
     }
 
     cleanAllSiteLitter() {
       if (this.cleanNodes.length === 0) {
+        this._checkCoupleAndChildMissions('lnt', 'clean');
         this.notify('✨ 현재 박지가 티끌 하나 없이 깨끗한 클린 캠핑 상태입니다!');
         return;
       }
@@ -2071,7 +2449,7 @@
     }
 
     // ========================================================================
-    // 기어 구매, 배치 & 스팟 이동
+    // 실존 장비 구매, 배치 & 동행 이동
     // ========================================================================
     getGearInfo(gearId) {
       return window.NojiData.GEAR.find((g) => g.id === gearId);
@@ -2086,7 +2464,7 @@
       if (!g) return false;
       const owned = this.state.ownedGear[gearId] || 0;
       if (!g.placeable && owned >= 1) {
-        this.notify('이미 보유 중인 캠핑 도구입니다.');
+        this.notify('이미 보유 중인 명품 캠핑 도구입니다.');
         return false;
       }
       if (this.state.serenityPoints < g.price) {
@@ -2097,7 +2475,7 @@
       this.state.serenityPoints -= g.price;
       this.state.ownedGear[gearId] = owned + 1;
       window.NojiAudio.playSfx('discover');
-      this.addJournal(`새로운 캠핑 장비 [${g.name}]을(를) 장만했다.`);
+      this.addJournal(`로망이던 실존 캠핑 기어 [${g.name}]을(를) 장만했다.`);
       this.notify(`${g.icon} [${g.name}] 해금 완료!`);
       return true;
     }
@@ -2128,7 +2506,7 @@
       this.placement = {
         active: true,
         gearId,
-        x: this.state.player.x + 40,
+        x: this.state.player.x + 70,
         y: this.state.player.y,
         rot: 0,
         valid: true
@@ -2139,21 +2517,21 @@
     canPlaceGearAt(gearId, x, y) {
       const g = this.getGearInfo(gearId);
       if (!g) return false;
-      if (x < 90 || x > this.width - 90 || y < 100 || y > this.height - 90) return false;
-      if (this.getWaterFactor(x, y) > -0.05) return false;
-      if (dist(x, y, this.jeep.x, this.jeep.y) < 72) return false;
+      if (x < 130 || x > this.width - 130 || y < 160 || y > this.height - 110) return false;
+      if (this.getWaterFactor(x, y) > -0.06) return false;
+      if (dist(x, y, this.jeep.x, this.jeep.y) < 125) return false;
 
       if (g.category !== 'tarp') {
         for (const r of this.rocks) {
-          if (dist(x, y, r.x, r.y) < r.r + g.radius * 0.6) return false;
+          if (dist(x, y, r.x, r.y) < r.r + g.radius * 0.55) return false;
         }
         for (const t of this.trees) {
-          if (dist(x, y, t.x, t.y) < 22 + g.radius * 0.5) return false;
+          if (dist(x, y, t.x, t.y) < 34 + g.radius * 0.45) return false;
         }
         for (const pg of this.getPlacedGearList()) {
           const pInfo = this.getGearInfo(pg.gearId);
           if (pInfo && pInfo.category !== 'tarp') {
-            if (dist(x, y, pg.x, pg.y) < (pInfo.radius + g.radius) * 0.58) return false;
+            if (dist(x, y, pg.x, pg.y) < (pInfo.radius + g.radius) * 0.52) return false;
           }
         }
       }
@@ -2175,6 +2553,9 @@
         y,
         rot
       };
+      if (gInfo.category === 'shelter') {
+        entry.skinId = this.state.activeTentSkin || 'sand_tan';
+      }
       if (gInfo.category === 'fire') {
         entry.lit = false;
         entry.fuel = 0;
@@ -2183,7 +2564,7 @@
       this.getPlacedGearList().push(entry);
       this.placement.active = false;
       window.NojiAudio.playSfx('place');
-      this.spawnFloatingText(x, y - 24, `${gInfo.icon} ${gInfo.name} 설치!`, '#d7f7b5');
+      this.spawnFloatingText(x, y - 48, `${gInfo.icon} ${gInfo.name.split('(')[0].trim()} 피칭!`, '#d7f7b5');
       return true;
     }
 
@@ -2199,7 +2580,7 @@
         this.state.player.seatedUid = null;
       }
       window.NojiAudio.playSfx('pickup');
-      this.notify(`🎒 [${info ? info.name : '장비'}]을(를) 접어 배낭에 수납했습니다.`);
+      this.notify(`🎒 [${info ? info.name : '장비'}]을(를) 접어 수납했습니다.`);
       return true;
     }
 
@@ -2228,20 +2609,23 @@
 
       if (!this.state.spotLayouts[spotId] || this.state.spotLayouts[spotId].length === 0) {
         const autoLayout = [];
-        const tentId = ['car_rooftop', 'bell_tent', 'alpine_tent'].find((id) => (this.state.ownedGear[id] || 0) > this.getPlacedCount(id));
+        const tentId = ['atlas_dome', 'bell_tent', 'tipi_tent', 'alpine_tent'].find((id) => (this.state.ownedGear[id] || 0) > 0);
         const fireId = ['wood_stove', 'hex_firepit', 'solo_firepit'].find((id) => (this.state.ownedGear[id] || 0) > 0);
-        const chairId = (this.state.ownedGear.low_chair || 0) > 0 ? 'low_chair' : null;
+        const chairIds = ['helinox_savannah', 'kermit_chair', 'snowpeak_low30', 'coleman_lay', 'low_chair'].filter((id) => (this.state.ownedGear[id] || 0) > 0);
         const tarpId = ['recta_tarp', 'hexa_tarp'].find((id) => (this.state.ownedGear[id] || 0) > 0);
 
-        if (tarpId) autoLayout.push({ uid: 'auto_tarp_' + Date.now(), gearId: tarpId, x: CAMP_CENTER.x + 10, y: CAMP_CENTER.y - 10, rot: 0 });
-        if (tentId) autoLayout.push({ uid: 'auto_tent_' + Date.now(), gearId: tentId, x: CAMP_CENTER.x - 42, y: CAMP_CENTER.y - 48, rot: 0 });
-        if (fireId) autoLayout.push({ uid: 'auto_fire_' + Date.now(), gearId: fireId, x: CAMP_CENTER.x + 22, y: CAMP_CENTER.y + 12, rot: 0, fuel: 48, lit: true, flameType: 'warm' });
-        if (chairId) autoLayout.push({ uid: 'auto_chair_' + Date.now(), gearId: chairId, x: CAMP_CENTER.x - 22, y: CAMP_CENTER.y + 8, rot: 0 });
+        if (tarpId) autoLayout.push({ uid: 'auto_tarp_' + Date.now(), gearId: tarpId, x: CAMP_CENTER.x + 25, y: CAMP_CENTER.y - 10, rot: 0 });
+        if (tentId) autoLayout.push({ uid: 'auto_tent_' + Date.now(), gearId: tentId, x: CAMP_CENTER.x + 10, y: CAMP_CENTER.y - 98, rot: 0, skinId: this.state.activeTentSkin });
+        if (fireId) autoLayout.push({ uid: 'auto_fire_' + Date.now(), gearId: fireId, x: CAMP_CENTER.x + 55, y: CAMP_CENTER.y + 38, rot: 0, fuel: 58, lit: true, flameType: 'warm' });
+        if (chairIds[0]) autoLayout.push({ uid: 'auto_chair1_' + Date.now(), gearId: chairIds[0], x: CAMP_CENTER.x - 45, y: CAMP_CENTER.y + 32, rot: 0 });
+        if (chairIds[1] && (this.state.family.companionActive || this.state.family.married)) {
+          autoLayout.push({ uid: 'auto_chair2_' + Date.now(), gearId: chairIds[1], x: CAMP_CENTER.x + 140, y: CAMP_CENTER.y + 32, rot: 0 });
+        }
         this.state.spotLayouts[spotId] = autoLayout;
       }
 
-      this.state.player.x = CAMP_CENTER.x - 6;
-      this.state.player.y = CAMP_CENTER.y + 32;
+      this.state.player.x = CAMP_CENTER.x - 10;
+      this.state.player.y = CAMP_CENTER.y + 62;
       this.state.player.pose = 'stand';
       this.state.player.inJeep = false;
       this.state.player.flashlightBattery = 100;
@@ -2250,10 +2634,17 @@
 
       this._rollWeather();
       this.buildSpotWorld(spotId);
+      this._checkCoupleAndChildMissions('travel', spotId);
+
+      const famText = this.state.family.hasChild
+        ? '아내 서연, 아이 하늘이와 함께 '
+        : (this.state.family.companionActive ? '한서연 님과 나란히 지프를 타고 ' : '오프로드 지프를 몰고 ');
 
       if (!this.state.compendium.spotsVisited[spotId]) {
         this.state.compendium.spotsVisited[spotId] = true;
-        this.addJournal(`오프로드 지프를 몰고 새로운 노지 [${target.name}]에 도착했다. ${target.subtitle}.`);
+        this.addJournal(`${famText}새로운 노지 [${target.name}]에 도착해 사이트를 피칭했다.`);
+      } else if (this.state.family.companionActive) {
+        this.notify(`🚙 ${famText}[${target.name}]에 도착했습니다!`);
       }
 
       window.NojiAudio.playSfx('discover');
@@ -2262,14 +2653,31 @@
     }
 
     // ========================================================================
-    // 유틸리티
+    // 환경 조회 헬퍼 (새벽녘 물안개 판정 포함!)
     // ========================================================================
+    isDawnMistTime() {
+      return this.state.timeOfDay >= 4.5 && this.state.timeOfDay <= 8.5;
+    }
+
+    getDawnMistIntensity() {
+      let base = 0;
+      const t = this.state.timeOfDay;
+      if (t >= 4.5 && t <= 8.5) {
+        // 06:15 전후에 가장 짙고 몽환적인 새벽 물안개 피크!
+        base = Math.sin(((t - 4.5) / 4.0) * Math.PI);
+      }
+      if (this.state.weather === 'mist') {
+        base = Math.max(base, 0.88);
+      }
+      return clamp(base, 0, 1);
+    }
+
     isCoveredByTarp(x, y) {
       return this.getPlacedGearList().some((g) => {
         const info = this.getGearInfo(g.gearId);
         if (!info) return false;
-        if (info.category === 'tarp') return dist(x, y, g.x, g.y) <= (info.coverRadius || 75);
-        if (info.category === 'shelter') return dist(x, y, g.x, g.y) <= (info.radius || 32) + 12;
+        if (info.category === 'tarp') return dist(x, y, g.x, g.y) <= (info.coverRadius || 155);
+        if (info.category === 'shelter') return dist(x, y, g.x, g.y) <= (info.radius || 56) + 20;
         return false;
       });
     }
@@ -2284,7 +2692,7 @@
         const info = this.getGearInfo(g.gearId);
         if (info && info.comfortBonus) sum += info.comfortBonus;
       });
-      return Math.min(75, sum);
+      return Math.min(85, sum);
     }
 
     getSeasonName() {
@@ -2292,7 +2700,7 @@
     }
 
     isNightTime() {
-      return this.state.timeOfDay >= 19.3 || this.state.timeOfDay < 5.6;
+      return this.state.timeOfDay >= 19.3 || this.state.timeOfDay < 5.4;
     }
 
     getAmbientTemperature() {
@@ -2390,7 +2798,7 @@
         y,
         text,
         color: color || '#ffffff',
-        life: 1.9
+        life: 2.0
       });
     }
 
