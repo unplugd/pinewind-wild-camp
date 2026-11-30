@@ -195,6 +195,8 @@
     sweet_potato: { id: 'sweet_potato', name: '호일 군고구마감', icon: '🍠', category: 'pantry', price: 8, desc: '화로 잔불에 푹 익혀 호호 불어 먹는 겨울·가을 별미입니다.' },
     shrimp_garlic: { id: 'shrimp_garlic', name: '통새우 & 마늘 오일', icon: '🦐', category: 'pantry', price: 20, desc: '감바스 알 아히요와 해물 요리에 쓰이는 근사한 재료입니다.' },
     mulled_spice: { id: 'mulled_spice', name: '시나몬 & 과일 뱅쇼팩', icon: '🍷', category: 'pantry', price: 16, desc: '추운 밤 체온을 단숨에 높여주는 따뜻한 뱅쇼 재료입니다.' },
+    battery_pack: { id: 'battery_pack', name: '리튬 건전지팩', icon: '🔋', category: 'pantry', price: 6, desc: '어두운 밤길을 밝히는 후레쉬 배터리를 즉시 100% 충전합니다. (지프 차에서도 충전 가능!)' },
+    boar_meat: { id: 'boar_meat', name: '야생 멧돼지 고기', icon: '🍖', category: 'food', desc: '밤에 습격한 야생 멧돼지를 도끼로 물리치고 얻은 쫄깃한 특식 부위입니다.' },
 
     // 어패류 (낚시 & 해루질 결과물)
     minnow: { id: 'minnow', name: '강변 피라미', icon: '🐟', category: 'fish', desc: '맑은 여울을 떼 지어 헤엄치는 은빛 민물고기입니다.' },
@@ -467,7 +469,17 @@
       price: 60,
       defaultOwned: false,
       icon: '🪓',
-      desc: '통나무 한 번을 패도 장작이 넉넉히 나오며 벌목·장작 패기 피로도가 줄어듭니다.'
+      desc: '통나무 장작 수확량이 늘어나고, 밤에 나타나는 야생 멧돼지에게 2배의 도끼 타격을 입힙니다!'
+    },
+    {
+      id: 'tactical_flashlight',
+      name: '고출력 크리(CREE) 전술 후레쉬',
+      category: 'tool',
+      placeable: false,
+      price: 42,
+      defaultOwned: false,
+      icon: '🔦',
+      desc: '칠흑 같은 밤에도 훨씬 넓고 멀리까지 빛을 비추며 배터리 소모량이 절반으로 줄어듭니다.'
     }
   ];
 
@@ -642,6 +654,94 @@
       serenity: 40,
       xp: 28,
       desc: '함박눈 내리는 밤, 언 손을 녹여주는 달콤하고 향긋한 온기 한 잔입니다.'
+    },
+    {
+      id: 'boar_bbq',
+      name: '장작불 야생 멧돼지 통바비큐',
+      icon: '🍖',
+      needFire: true,
+      ingredients: { boar_meat: 1 },
+      warmth: 38,
+      satiety: 68,
+      serenity: 42,
+      xp: 35,
+      desc: '밤의 혈투 끝에 얻은 멧돼지 고기를 참숯 직화로 구워낸 야성미 넘치는 특식입니다.'
+    }
+  ];
+
+  // 멀찍이 떨어진 곳에서 간헐적으로 마주치는 이웃 노지 캠퍼 NPC 4인
+  const NPCS = [
+    {
+      id: 'minsu',
+      name: '백패커 민수',
+      title: '능선을 걷는 미니멀 백패커',
+      icon: '🎒',
+      tentColor: '#c99b38',
+      coatColor: '#3d6b58',
+      coatLight: '#568f77',
+      hatColor: '#2d3640',
+      greeting: '반가워요! 저쪽 능선 넘어오다 경치가 좋아서 조용히 텐트 쳤습니다. 모닥불 쬐며 같이 쉬어가실래요?',
+      talkLines: [
+        '밤에는 후레쉬[F] 없이는 한 치 앞도 안 보이니까 배터리를 늘 챙기세요. 차 시거잭에서도 충전되더라고요!',
+        '새벽 물안개 낄 때 호수 쪽으로 가보면 못 보던 물고기가 수면 위로 올라오곤 합니다.'
+      ],
+      foodName: '지리산 흑돼지 육포 & 코펠 수제비',
+      drinkName: '에티오피아 예가체프 핸드드립',
+      giftItem: 'coffee_bean'
+    },
+    {
+      id: 'eunjeong',
+      name: '노지 여행가 은정',
+      title: '전국 비경을 유랑하는 감성 캠퍼',
+      icon: '🏕️',
+      tentColor: '#9e6b4b',
+      coatColor: '#b85d43',
+      coatLight: '#d67b60',
+      hatColor: '#dfd1b8',
+      greeting: '어머, 저 건너편에 불빛이 보이길래 어느 분인가 했어요! 적당히 거리가 있어 서로 조용하니 참 좋네요.',
+      talkLines: [
+        '혹시 밤에 멧돼지 만나면 도끼로 쫓아낼 수 있는데, 반달가슴곰이 나오면 절대 싸우지 말고 무조건 차(🚙)로 뛰세요!!',
+        '예전에 곰 피하려다 늦어서 중환자실 실려 간 캠퍼 얘기를 들었거든요... 차 위치 꼭 기억해두세요!'
+      ],
+      foodName: '보글보글 부산 어묵탕 & 구운 가래떡',
+      drinkName: '따뜻한 시나몬 뱅쇼 한 잔',
+      giftItem: 'battery_pack'
+    },
+    {
+      id: 'park',
+      name: '여울 강태공 박씨',
+      title: '30년 경력의 베테랑 노지 낚시꾼',
+      icon: '🎣',
+      tentColor: '#546e61',
+      coatColor: '#6b5e49',
+      coatLight: '#877860',
+      hatColor: '#485442',
+      greeting: '허허, 젊은 캠퍼 양반 반갑구먼! 방금 여울에서 건진 놈들로 매운탕 올렸는데 한 사발 같이 하시게.',
+      talkLines: [
+        '머문 자리를 티끌 없이 치워두면(LNT) 수달이나 귀한 산짐승들이 경계를 풀고 찾아온다네.',
+        '비 오는 날엔 타프 밑에서 빗소리 들으며 먹는 라면이 세상 산해진미 부럽지 않지!'
+      ],
+      foodName: '양은냄비 얼큰 민물매운탕',
+      drinkName: '구수한 장작불 결명자·옥수수차',
+      giftItem: 'ramen_pack'
+    },
+    {
+      id: 'doyun',
+      name: '우드카버 도윤',
+      title: '나무 잔을 깎는 부시크래프터',
+      icon: '🪵',
+      tentColor: '#69784c',
+      coatColor: '#7a5236',
+      coatLight: '#996a49',
+      hatColor: '#36271e',
+      greeting: '장작 타는 냄새가 좋아서 인사드리러 왔습니다. 자작나무로 깎은 쿠크사 컵에 따뜻한 차 한 잔 드릴게요.',
+      talkLines: [
+        '태안 해변에서 주운 유목을 화로에 넣으면 파란빛 불꽃이 일렁여서 밤새 보게 되더라고요.',
+        '스웨덴 단조 도끼를 장만하면 통나무도 잘 쪼개지고 밤 멧돼지도 단 두 방에 물러납니다.'
+      ],
+      foodName: '참나무 훈연 통베이컨 & 구운 버섯',
+      drinkName: '솔잎 향 가득한 온차 & 싱글몰트 한 모금',
+      giftItem: 'firewood'
     }
   ];
 
@@ -703,6 +803,7 @@
     ITEMS,
     GEAR,
     RECIPES,
+    NPCS,
     WILDLIFE,
     STARS,
     MASTERIES,

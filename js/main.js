@@ -7,12 +7,14 @@
   const NojiInput = {
     keys: {},
     joyX: 0,
-    joyY: 0
+    joyY: 0,
+    mouseMovedRecently: false
   };
   window.NojiInput = NojiInput;
 
+  let mouseTimer = null;
+
   function findShorePointNear(world, fromX, fromY, waterX, waterY) {
-    // 플레이어에서 클릭한 수면 방향으로 이동하며 걸을 수 있는 마지막 물가 지점 탐색
     let bestX = fromX;
     let bestY = fromY;
     const steps = 28;
@@ -31,13 +33,36 @@
   }
 
   function setupInputs(canvas, world, renderer, ui, audio) {
-    // 키보드 입력
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
         return;
       }
 
+      // 타이틀 화면이 열려 있을 때 Enter로 바로 야영 시작!
+      if (window.NojiTitleScene && window.NojiTitleScene.active) {
+        if (!e.repeat && e.code === 'Enter') {
+          e.preventDefault();
+          window.NojiTitleScene.hide();
+          audio.init();
+        }
+        return;
+      }
+
+      // 중환자실 입원 중일 때 Space/Enter로 퇴원 가능
+      if (world.icuState.active) {
+        if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) {
+          e.preventDefault();
+          ui.closeICUScene();
+          world.dischargeFromICU();
+          ui.updateHUD();
+        }
+        return;
+      }
+
       NojiInput.keys[e.code] = true;
+
+      // 키 길게 누르기(repeat)로 인한 무한 상호작용 완벽 차단!
+      if (e.repeat) return;
 
       if (e.code === 'Escape') {
         if (world.placement.active) {
@@ -51,11 +76,21 @@
         return;
       }
 
+      // [F] 후레쉬 ON/OFF 토글
+      if (e.code === 'KeyF') {
+        audio.init();
+        world.toggleFlashlight();
+        ui.updateHUD();
+        return;
+      }
+
+      // [Space] / [E] 단일 상호작용 & 도끼 공격
       if (e.code === 'Space' || e.code === 'KeyE') {
         if (!ui.activeModal) {
           e.preventDefault();
           audio.init();
           world.interactNearest();
+          ui.updateHUD();
         }
         return;
       }
@@ -77,13 +112,9 @@
       if (modalHotkeys[e.code]) {
         audio.init();
         const target = modalHotkeys[e.code];
-        if (ui.activeModal === target) {
-          ui.closeModal();
-        } else if (target === 'stars') {
-          ui.openStargazingModal();
-        } else {
-          ui.openModal(target);
-        }
+        if (ui.activeModal === target) ui.closeModal();
+        else if (target === 'stars') ui.openStargazingModal();
+        else ui.openModal(target);
       }
     });
 
@@ -95,22 +126,44 @@
       NojiInput.keys = {};
     });
 
-    // 마우스 이동 -> 장비 배치 프리뷰 좌표 갱신
+    // 마우스 포인터 이동 -> 장비 배치 좌표 & 후레쉬 조사 각도 실시간 추적!
     canvas.addEventListener('pointermove', (e) => {
-      if (!world.placement.active) return;
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
-      world.placement.x = pt.x;
-      world.placement.y = pt.y;
+      if (world.placement.active) {
+        world.placement.x = pt.x;
+        world.placement.y = pt.y;
+      }
+      const p = world.state.player;
+      if (!p.inJeep) {
+        const dx = pt.x - p.x;
+        const dy = pt.y - (p.y - 22);
+        if (Math.hypot(dx, dy) > 8) {
+          p.aimAngle = Math.atan2(dy, dx);
+          if (p.flashlightOn && p.pose === 'stand') {
+            p.facing = dx >= 0 ? 1 : -1;
+          }
+        }
+        NojiInput.mouseMovedRecently = true;
+        clearTimeout(mouseTimer);
+        mouseTimer = setTimeout(() => {
+          NojiInput.mouseMovedRecently = false;
+        }, 1200);
+      }
     });
 
     // 마우스 클릭 / 모바일 터치 탭
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 2) return; // 우클릭은 contextmenu에서 처리
+      if (e.button === 2) return;
+      if (world.icuState.active) return;
       audio.init();
 
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
       const wx = pt.x;
       const wy = pt.y;
+      const p = world.state.player;
+
+      // 후레쉬 방향도 터치/클릭 지점으로 갱신
+      p.aimAngle = Math.atan2(wy - (p.y - 22), wx - p.x);
 
       // 1) 배치 모드 확정
       if (world.placement.active) {
@@ -121,26 +174,65 @@
         return;
       }
 
-      // 2) 낚시 입질 중이면 클릭으로 즉시 챔질!
+      // 2) 내 지프 차량(🚙) 클릭 -> 대피 또는 하차/충전!
+      if (world.jeep && Math.hypot(world.jeep.x - wx, (world.jeep.y - 12) - wy) < 62) {
+        if (p.inJeep || Math.hypot(p.x - world.jeep.x, p.y - world.jeep.y) < 86) {
+          world.interactJeep();
+        } else {
+          world.movePlayerTo(world.jeep.x, world.jeep.y + 18, () => world.interactJeep());
+        }
+        ui.updateHUD();
+        return;
+      }
+
+      // 3) 야간 멧돼지 / 곰 클릭!
+      if (world.threat && world.threat.active && Math.hypot(world.threat.x - wx, (world.threat.y - 14) - wy) < 52) {
+        if (world.threat.type === 'bear') {
+          world.notify('🐻 곰은 도끼로 싸울 수 없습니다!! 지프 차량(🚙)으로 도망치세요!!');
+          world.movePlayerTo(world.jeep.x, world.jeep.y + 16, () => world.interactJeep());
+        } else {
+          const d = Math.hypot(p.x - world.threat.x, p.y - world.threat.y);
+          if (d < 96) {
+            world.attackThreatWithAxe();
+          } else {
+            world.movePlayerTo(world.threat.x, world.threat.y, () => world.attackThreatWithAxe());
+          }
+        }
+        ui.updateHUD();
+        return;
+      }
+
+      // 4) 낚시 입질 중이면 즉시 챔질!
       if (world.fishing.active && world.fishing.phase === 'bite') {
         world.reelInFish();
         ui.updateHUD();
         return;
       }
 
-      // 3) 클릭한 대상 판정
+      // 5) 멀찍이 있는 이웃 캠퍼 NPC 클릭 -> 놀러 가서 같이 먹고 마시기!
+      if (world.npcVisit && world.npcVisit.active && Math.hypot(world.npcVisit.x - wx, (world.npcVisit.y - 10) - wy) < 65) {
+        if (Math.hypot(p.x - world.npcVisit.x, p.y - world.npcVisit.y) < 92) {
+          world.interactNPC();
+        } else {
+          world.movePlayerTo(world.npcVisit.x + 34, world.npcVisit.y + 8, () => world.interactNPC());
+        }
+        return;
+      }
+
+      // 6) LNT 흔적 클릭
       const cleanHit = world.cleanNodes.find((c) => Math.hypot(c.x - wx, c.y - wy) < 30);
       if (cleanHit) {
         world.movePlayerTo(cleanHit.x, cleanHit.y, () => world.cleanSiteNode(cleanHit.uid));
         return;
       }
 
+      // 7) 평화로운 야생동물 클릭
       const wildHit = world.wildlifeEntities.find((w) => Math.hypot(w.x - wx, w.y - wy) < 38);
       if (wildHit) {
-        if (Math.hypot(world.state.player.x - wildHit.x, world.state.player.y - wildHit.y) < 95) {
+        if (Math.hypot(p.x - wildHit.x, p.y - wildHit.y) < 95) {
           world.observeWildlife(wildHit.uid);
         } else {
-          const ang = Math.atan2(world.state.player.y - wildHit.y, world.state.player.x - wildHit.x);
+          const ang = Math.atan2(p.y - wildHit.y, p.x - wildHit.x);
           world.movePlayerTo(wildHit.x + Math.cos(ang) * 55, wildHit.y + Math.sin(ang) * 55, () => {
             world.observeWildlife(wildHit.uid);
           });
@@ -148,48 +240,45 @@
         return;
       }
 
+      // 8) 채집물 클릭
       const forageHit = world.forageNodes.find((f) => Math.hypot(f.x - wx, f.y - wy) < 30);
       if (forageHit) {
         world.movePlayerTo(forageHit.x, forageHit.y, () => world.collectForage(forageHit.uid));
         return;
       }
 
-      // 설치 기어 (타프 외 가구/화로/텐트 우선)
+      // 9) 설치 기어 클릭
       const gearHit = world.getPlacedGearList().find((g) => {
         const info = world.getGearInfo(g.gearId);
         if (!info || info.category === 'tarp') return false;
         return Math.hypot(g.x - wx, g.y - wy) < Math.max(26, info.radius + 8);
       });
       if (gearHit) {
-        const d = Math.hypot(world.state.player.x - gearHit.x, world.state.player.y - gearHit.y);
-        if (d < 66) {
-          world.interactPlacedGear(gearHit.uid);
-        } else {
-          world.movePlayerTo(gearHit.x, gearHit.y + 18, () => world.interactPlacedGear(gearHit.uid));
-        }
+        const d = Math.hypot(p.x - gearHit.x, p.y - gearHit.y);
+        if (d < 66) world.interactPlacedGear(gearHit.uid);
+        else world.movePlayerTo(gearHit.x, gearHit.y + 18, () => world.interactPlacedGear(gearHit.uid));
         return;
       }
 
-      // 나무 클릭 -> 다가가서 통나무 벌목
+      // 10) 나무 클릭 -> 벌목
       const treeHit = world.trees.find((t) => Math.hypot(t.x - wx, (t.y - 16) - wy) < 32);
       if (treeHit) {
-        const side = world.state.player.x < treeHit.x ? -28 : 28;
+        const side = p.x < treeHit.x ? -28 : 28;
         world.movePlayerTo(treeHit.x + side, treeHit.y + 8, () => world.startChopTree(treeHit));
         return;
       }
 
-      // 수면 클릭 -> 물가로 걸어가 낚싯대 드리우기!
+      // 11) 수면 클릭 -> 물가로 걸어가 낚시
       if (world.getWaterFactor(wx, wy) > 0.05) {
-        const shore = findShorePointNear(world, world.state.player.x, world.state.player.y, wx, wy);
+        const shore = findShorePointNear(world, p.x, p.y, wx, wy);
         world.movePlayerTo(shore.x, shore.y, () => world.startFishing());
         return;
       }
 
-      // 일반 땅 클릭 -> 그곳으로 산책 이동
+      // 12) 일반 땅 클릭 -> 이동
       world.movePlayerTo(wx, wy);
     });
 
-    // 우클릭 -> 배치 취소 또는 설치된 기어 회수
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       if (world.placement.active) {
@@ -199,7 +288,6 @@
       }
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
       const gearList = world.getPlacedGearList();
-      // 일반 기어 먼저, 없으면 타프 확인
       const hit = gearList.find((g) => {
         const info = world.getGearInfo(g.gearId);
         return info && info.category !== 'tarp' && Math.hypot(g.x - pt.x, g.y - pt.y) < 32;
@@ -213,7 +301,6 @@
       }
     });
 
-    // 마우스 휠 줌
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       renderer.adjustZoom(e.deltaY < 0 ? 0.1 : -0.1);
@@ -242,8 +329,8 @@
         const dx = e.clientX - centerX;
         const dy = e.clientY - centerY;
         const maxR = 34;
-        const dist = Math.hypot(dx, dy);
-        const clamped = Math.min(maxR, dist);
+        const d = Math.hypot(dx, dy);
+        const clamped = Math.min(maxR, d);
         const ang = Math.atan2(dy, dx);
         const kx = Math.cos(ang) * clamped;
         const ky = Math.sin(ang) * clamped;
@@ -264,9 +351,6 @@
     }
   }
 
-  // ==========================================================================
-  // 초기화 및 애니메이션 루프 시작
-  // ==========================================================================
   window.addEventListener('DOMContentLoaded', () => {
     const canvas = document.getElementById('game-canvas');
     const world = window.NojiWorld;
@@ -281,14 +365,11 @@
     ui.init(world, renderer, audio);
     setupInputs(canvas, world, renderer, ui, audio);
 
-    // 웰컴 타이틀 오버레이 시작 버튼
-    const introOverlay = document.getElementById('intro-overlay');
-    const startBtn = document.getElementById('btn-start-camp');
-    if (startBtn && introOverlay) {
-      startBtn.addEventListener('click', () => {
+    // Weekend Embers 감성 픽셀 타이틀 화면 초기화
+    if (window.NojiTitleScene) {
+      window.NojiTitleScene.init(() => {
         audio.init();
-        introOverlay.classList.add('fade-out');
-        setTimeout(() => introOverlay.remove(), 600);
+        ui.updateHUD();
       });
     }
 
@@ -299,13 +380,16 @@
       const dt = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
 
-      world.update(dt);
-      renderer.render(world, dt);
+      // 타이틀 화면이 덮여 있지 않을 때만 인게임 시간·맹수 시뮬레이션 진행!
+      if (!window.NojiTitleScene || !window.NojiTitleScene.active) {
+        world.update(dt);
+        renderer.render(world, dt);
 
-      hudTimer += dt;
-      if (hudTimer >= 0.25) {
-        hudTimer = 0;
-        ui.updateHUD();
+        hudTimer += dt;
+        if (hudTimer >= 0.2) {
+          hudTimer = 0;
+          ui.updateHUD();
+        }
       }
 
       requestAnimationFrame(loop);
@@ -313,7 +397,6 @@
 
     requestAnimationFrame(loop);
 
-    // 창 닫기 전 안전 저장
     window.addEventListener('beforeunload', () => {
       world.save();
     });

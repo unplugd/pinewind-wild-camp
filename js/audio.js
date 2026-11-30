@@ -586,6 +586,134 @@
           });
           break;
         }
+        case 'flashlight': {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(1450, now);
+          osc.frequency.exponentialRampToValueAtTime(520, now + 0.025);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+          osc.connect(gain).connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + 0.035);
+          break;
+        }
+        case 'boarSnort': {
+          [0, 0.16].forEach((off) => {
+            const t = now + off;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(125, t);
+            osc.frequency.exponentialRampToValueAtTime(72, t + 0.12);
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 340;
+            gain.gain.setValueAtTime(0.22, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+            osc.connect(filter).connect(gain).connect(this.masterGain);
+            osc.start(t);
+            osc.stop(t + 0.15);
+          });
+          break;
+        }
+        case 'bearRoar': {
+          const osc = ctx.createOscillator();
+          const osc2 = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc2.type = 'triangle';
+          osc.frequency.setValueAtTime(148, now);
+          osc.frequency.linearRampToValueAtTime(68, now + 0.85);
+          osc2.frequency.setValueAtTime(76, now);
+          osc2.frequency.linearRampToValueAtTime(48, now + 0.85);
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(420, now);
+          filter.frequency.exponentialRampToValueAtTime(170, now + 0.85);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.32, now + 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+          osc.connect(filter);
+          osc2.connect(filter);
+          filter.connect(gain).connect(this.masterGain);
+          osc.start(now);
+          osc2.start(now);
+          osc.stop(now + 0.92);
+          osc2.stop(now + 0.92);
+          break;
+        }
+        case 'hit': {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(170, now);
+          osc.frequency.exponentialRampToValueAtTime(45, now + 0.18);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          osc.connect(gain).connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + 0.22);
+          break;
+        }
+        case 'carLock': {
+          // 묵직한 차 문 닫힘 + 삑삑 잠금음
+          const door = ctx.createOscillator();
+          const dGain = ctx.createGain();
+          door.type = 'triangle';
+          door.frequency.setValueAtTime(140, now);
+          door.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+          dGain.gain.setValueAtTime(0.28, now);
+          dGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          door.connect(dGain).connect(this.masterGain);
+          door.start(now);
+          door.stop(now + 0.15);
+
+          [0.18, 0.30].forEach((off) => {
+            const t = now + off;
+            const beep = ctx.createOscillator();
+            const bGain = ctx.createGain();
+            beep.type = 'sine';
+            beep.frequency.value = 2150;
+            bGain.gain.setValueAtTime(0.10, t);
+            bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+            beep.connect(bGain).connect(this.masterGain);
+            beep.start(t);
+            beep.stop(t + 0.08);
+          });
+          break;
+        }
+        case 'cheers': {
+          // 머그/잔 부딪히는 맑은 소리 + 따뜻한 코드
+          const clink = ctx.createOscillator();
+          const cGain = ctx.createGain();
+          clink.type = 'sine';
+          clink.frequency.setValueAtTime(1920, now);
+          clink.frequency.exponentialRampToValueAtTime(2480, now + 0.06);
+          cGain.gain.setValueAtTime(0.11, now);
+          cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          clink.connect(cGain).connect(this.masterGain);
+          clink.start(now);
+          clink.stop(now + 0.2);
+          [392.00, 493.88, 587.33].forEach((f, i) => {
+            this._pluckNote(f, now + 0.12 + i * 0.09, 1.3, 0.10);
+          });
+          break;
+        }
+        case 'icuBeep': {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = 980;
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.09, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.connect(gain).connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + 0.12);
+          break;
+        }
         case 'pickup':
         default: {
           this._pluckNote(587.33, now, 0.45, 0.09);

@@ -45,19 +45,20 @@ html, body {
 }
 
 /* ============================================================================
-   웰컴 인트로 화면
+   Weekend Embers 감성 픽셀 타이틀 화면 (#intro-overlay)
    ============================================================================ */
+[hidden] {
+  display: none !important;
+}
+
 #intro-overlay {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: radial-gradient(circle at center, rgba(26, 36, 30, 0.72), rgba(12, 17, 15, 0.92));
-  backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  transition: opacity 0.55s ease;
+  background: #171731;
+  display: grid;
+  place-items: center;
+  transition: opacity 0.5s ease;
 }
 
 #intro-overlay.fade-out {
@@ -65,56 +66,151 @@ html, body {
   pointer-events: none;
 }
 
-.intro-card {
-  max-width: 500px;
+.title-screen-stage {
+  width: min(100%, calc(100vh * 1672 / 941));
+  width: min(100%, calc(100svh * 1672 / 941));
+  aspect-ratio: 1672 / 941;
+  position: relative;
+  container-type: inline-size;
+  isolation: isolate;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+}
+
+.title-scenery {
   width: 100%;
-  background: rgba(26, 33, 29, 0.92);
-  border: 1px solid rgba(232, 176, 84, 0.36);
-  border-radius: 22px;
-  padding: 34px 30px;
-  text-align: center;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
 }
 
-.intro-badge {
-  display: inline-block;
-  padding: 5px 12px;
-  border-radius: 99px;
-  font-size: 12px;
-  color: var(--accent-amber);
-  background: rgba(232, 176, 84, 0.14);
-  border: 1px solid rgba(232, 176, 84, 0.3);
-  margin-bottom: 12px;
+#title-h1 {
+  position: absolute;
+  top: 5.3%;
+  left: 9.7%;
+  width: 22.8%;
+  margin: 0;
+  line-height: 0;
 }
 
-.intro-card h1 {
-  margin: 0 0 8px;
-  font-size: 30px;
-  letter-spacing: -0.5px;
-  color: #fff6e3;
+#title-h1 canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
 }
 
-.intro-sub {
-  margin: 0 0 20px;
-  color: var(--text-sub);
-  font-size: 14.5px;
-  line-height: 1.6;
-}
-
-.intro-features {
+.title-menu {
+  position: absolute;
+  left: 20.85%;
+  top: 33.2%;
+  transform: translateX(-50%);
   display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  justify-content: center;
-  margin-bottom: 24px;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
 }
 
-.intro-features span {
-  font-size: 12px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #dfd8c8;
+.pixel-title-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.62em;
+  min-height: 44px;
+  min-width: 8.2em;
+  padding: 0.5em 1.08em 0.57em;
+  font: 700 clamp(14px, 1.18cqw, 21px)/1.2 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  letter-spacing: 0.055em;
+  color: #ffe8bd;
+  background: #2d2946f2;
+  border: 2px solid #e3c3a1;
+  outline: 2px solid #33273e;
+  box-shadow: 3px 4px 0 #33273e, inset 0 -3px #494054;
+  border-radius: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pixel-title-btn:hover {
+  background: #42374d;
+  color: #fff4d8;
+  border-color: #fff0ca;
+}
+
+.pixel-title-btn:active {
+  translate: 0 2px;
+  box-shadow: 1px 2px 0 #33273e;
+}
+
+.pixel-btn-secondary {
+  font-size: clamp(12px, 0.96cqw, 16px);
+  min-height: 36px;
+  opacity: 0.92;
+}
+
+.ember-icon {
+  width: 0.85em;
+  height: 1em;
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.title-return {
+  position: absolute;
+  right: calc(2.1% + clamp(36px, 3.1cqw, 46px) + 12px);
+  bottom: 3.2%;
+  font-size: clamp(13px, 0.95cqw, 17px);
+  min-width: 6.6em;
+}
+
+.title-motion {
+  position: absolute;
+  right: 2.1%;
+  bottom: 3.1%;
+  width: clamp(36px, 3.1cqw, 46px);
+  height: clamp(36px, 3.1cqw, 46px);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  opacity: 0.72;
+}
+
+.title-motion:hover {
+  opacity: 1;
+}
+
+.title-motion span {
+  width: 11px;
+  height: 12px;
+  display: block;
+  border-inline: 4px solid currentColor;
+}
+
+.title-motion[data-playing="false"] span {
+  border: 0;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+@media (max-width: 620px) and (orientation: portrait) {
+  .title-menu {
+    top: calc(100% + 18px);
+    left: 50%;
+    flex-direction: row;
+  }
+  .title-return {
+    right: 50%;
+    transform: translateX(50%);
+    bottom: auto;
+    top: calc(100% + 22px);
+  }
+  .title-motion {
+    top: calc(100% + 22px);
+    right: max(8px, 4%);
+    bottom: auto;
+  }
 }
 
 .btn-primary-large {
@@ -903,6 +999,144 @@ body.zen-active #btn-zen-exit {
 .file-label {
   display: inline-flex;
   align-items: center;
+}
+
+/* ============================================================================
+   야간 맹수 습격 긴급 배너 & 이웃 캠퍼 대화창 & 중환자실(ICU) 입원 씬
+   ============================================================================ */
+#threat-banner {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  background: rgba(74, 28, 22, 0.94);
+  border: 2px solid #ff8a65;
+  color: #fff0e6;
+  border-radius: 99px;
+  padding: 9px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  max-width: 94vw;
+}
+
+#threat-banner.bear-alert {
+  background: rgba(112, 18, 24, 0.96);
+  border-color: #ff5252;
+  animation: dangerPulse 0.85s infinite alternate;
+}
+
+@keyframes dangerPulse {
+  from { box-shadow: 0 0 12px rgba(255, 72, 72, 0.45); }
+  to { box-shadow: 0 0 28px rgba(255, 72, 72, 0.9); }
+}
+
+/* 이웃 노지 캠퍼 NPC 교류 카드 */
+.npc-dialog-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  background: rgba(232, 176, 84, 0.09);
+  border: 1px solid rgba(232, 176, 84, 0.35);
+  border-radius: 15px;
+  padding: 15px 16px;
+}
+
+.npc-avatar {
+  font-size: 38px;
+  background: rgba(0, 0, 0, 0.25);
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.npc-speech-wrap {
+  flex: 1;
+}
+
+.npc-name-row {
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+
+.npc-bubble {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #f7eedb;
+}
+
+/* 중환자실(ICU) 입원 풀스크린 시네마틱 오버레이 */
+#icu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: radial-gradient(circle at center, rgba(12, 24, 34, 0.94), rgba(5, 10, 16, 0.98));
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.icu-card {
+  max-width: 560px;
+  width: 100%;
+  background: rgba(16, 28, 38, 0.96);
+  border: 1px solid rgba(92, 225, 255, 0.36);
+  border-radius: 20px;
+  padding: 24px;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+}
+
+.icu-header-badge {
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: rgba(255, 82, 82, 0.18);
+  border: 1px solid rgba(255, 107, 107, 0.5);
+  color: #ff9e9e;
+  margin-bottom: 14px;
+}
+
+.icu-canvas-frame {
+  width: 100%;
+  border-radius: 13px;
+  overflow: hidden;
+  border: 2px solid rgba(92, 225, 255, 0.25);
+  margin-bottom: 16px;
+  background: #0d1620;
+}
+
+#icu-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+#icu-cause-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  color: #fff2e6;
+}
+
+#icu-cause-desc {
+  margin: 0 0 20px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #b7cede;
 }
 
 /* 모바일 반응형 */

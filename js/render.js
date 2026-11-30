@@ -192,13 +192,12 @@
       this.time += dt;
       this._ensureGroundCache(world);
 
-      // 카메라 부드러운 추적
+      // 카메라 부드러운 추적 (지프 탑승 중이면 지프 기준, 피격/포효 시 화면 흔들림 반영)
       const p = world.state.player;
-      let targetCamX = p.x;
-      let targetCamY = p.y - 14;
+      let targetCamX = p.inJeep && world.jeep ? world.jeep.x : p.x;
+      let targetCamY = (p.inJeep && world.jeep ? world.jeep.y : p.y) - 14;
 
       if (this.zenMode) {
-        // 불멍 감상 모드일 때는 사이트 중앙과 모닥불을 천천히 시네마틱 패닝
         const fire = world.getPlacedGearList().find((g) => world.getGearInfo(g.gearId)?.category === 'fire' && g.lit);
         const cx = fire ? (fire.x * 0.6 + p.x * 0.4) : p.x;
         const cy = fire ? (fire.y * 0.6 + p.y * 0.4) : p.y;
@@ -218,6 +217,9 @@
       this.cam.x += (targetCamX - this.cam.x) * Math.min(1, dt * 5.5);
       this.cam.y += (targetCamY - this.cam.y) * Math.min(1, dt * 5.5);
 
+      const shakeX = world.screenShake > 0 ? (Math.random() - 0.5) * 14 * world.screenShake : 0;
+      const shakeY = world.screenShake > 0 ? (Math.random() - 0.5) * 14 * world.screenShake : 0;
+
       this._updateParticles(world, dt);
 
       const ctx = this.ctx;
@@ -230,7 +232,7 @@
 
       // 월드 좌표계 진입
       ctx.save();
-      ctx.translate(this.width / 2, this.height / 2);
+      ctx.translate(this.width / 2 + shakeX, this.height / 2 + shakeY);
       ctx.scale(this.cam.zoom, this.cam.zoom);
       ctx.translate(-this.cam.x, -this.cam.y);
 
@@ -411,12 +413,21 @@
         list.push({ y: c.y, draw: () => this._drawCleanNode(ctx, c) });
       });
 
+      // 내 오프로드 지프 체로키 XJ 차량 (곰 대피소 & 시거잭 충전소)
+      if (world.jeep && window.NojiSprites) {
+        list.push({ y: world.jeep.y, draw: () => window.NojiSprites.drawJeepXJ(ctx, world, this.time) });
+      }
+
+      // 간헐적 이웃 캠퍼 NPC 미니 박지
+      if (world.npcVisit && world.npcVisit.active && window.NojiSprites) {
+        list.push({ y: world.npcVisit.y, draw: () => window.NojiSprites.drawNPCCamp(ctx, world, this.time) });
+      }
+
       // 설치된 장비
       world.getPlacedGearList().forEach((g) => {
         const info = world.getGearInfo(g.gearId);
         if (!info) return;
         if (info.category === 'tarp') {
-          // 타프는 캐노피가 머리 위에 뜨므로 살짝 뒤 순서에 그리되 아래에 사람이 있으면 반투명 처리!
           list.push({ y: g.y + 36, draw: () => this._drawTarp(ctx, world, g, info) });
         } else {
           list.push({ y: g.y, draw: () => this._drawPlacedGear(ctx, world, g, info) });
@@ -429,14 +440,24 @@
         list.push({ y: t.y, draw: () => this._drawTree(ctx, world, t, season) });
       });
 
-      // 야생동물
+      // 평화로운 야생동물
       world.wildlifeEntities.forEach((w) => {
         list.push({ y: w.y, draw: () => this._drawWildlife(ctx, w) });
       });
 
-      // 캠퍼 캐릭터 (텐트 안에서 숙면 중일 때는 텐트 내부 빛으로 표현!)
+      // 야간 맹수 위협 (멧돼지 / 반달가슴곰)
+      if (world.threat && world.threat.active && window.NojiSprites) {
+        list.push({ y: world.threat.y, draw: () => window.NojiSprites.drawThreat(ctx, world, this.time) });
+      }
+
+      // 고디테일 픽셀 주인공 캐릭터
       if (world.state.player.pose !== 'sleep') {
-        list.push({ y: world.state.player.y, draw: () => this._drawPlayer(ctx, world) });
+        list.push({
+          y: world.state.player.y,
+          draw: () => {
+            if (window.NojiSprites) window.NojiSprites.drawProtagonist(ctx, world, this.time);
+          }
+        });
       }
 
       list.sort((a, b) => a.y - b.y);
@@ -1043,11 +1064,17 @@
         ctx.fillText(info.icon, 0, -8 - hopY);
         ctx.restore();
 
-        if (!w.observed && !this.zenMode) {
-          ctx.font = 'bold 10px sans-serif';
-          ctx.fillStyle = '#ffe999';
-          ctx.textAlign = 'center';
-          ctx.fillText('✨NEW', 0, -25 - hopY);
+        if (!this.zenMode) {
+          if (!w.observed) {
+            ctx.font = 'bold 10px sans-serif';
+            ctx.fillStyle = '#ffe999';
+            ctx.textAlign = 'center';
+            ctx.fillText('✨NEW', 0, -25 - hopY);
+          } else if (w.interacted) {
+            ctx.font = '10px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('💚', 0, -24 - hopY);
+          }
         }
       }
       ctx.restore();
@@ -1333,38 +1360,35 @@
     // 시간대별 앰비언트 색감 & 모닥불/랜턴 라이트맵 패스
     // ========================================================================
     _getAmbientTint(timeOfDay, weather) {
-      // 반환: { r, g, b, alpha } (어두움 정도와 색조)
-      let r = 20, g = 28, b = 52, a = 0;
+      // 밤에 후레쉬나 모닥불이 없으면 진짜 노지처럼 거의 안 보이도록 깊은 어둠(0.95) 구현!
+      let r = 8, g = 11, b = 22, a = 0;
 
       if (timeOfDay >= 5.0 && timeOfDay < 7.2) {
-        // 새벽 물안개 -> 아침
         const t = (timeOfDay - 5.0) / 2.2;
-        r = Math.round(lerp(28, 255, t));
-        g = Math.round(lerp(38, 210, t));
-        b = Math.round(lerp(72, 175, t));
-        a = lerp(0.55, 0.06, t);
+        r = Math.round(lerp(14, 255, t));
+        g = Math.round(lerp(20, 210, t));
+        b = Math.round(lerp(42, 175, t));
+        a = lerp(0.82, 0.05, t);
       } else if (timeOfDay >= 7.2 && timeOfDay < 16.5) {
-        // 맑은 낮
         r = 255; g = 248; b = 225;
-        a = weather === 'rain' ? 0.22 : 0.02;
-        if (weather === 'rain') { r = 45; g = 62; b = 78; }
-      } else if (timeOfDay >= 16.5 && timeOfDay < 19.2) {
-        // 황금빛 노을 매직아워 -> 황혼
-        const t = (timeOfDay - 16.5) / 2.7;
-        if (t < 0.5) {
+        a = weather === 'rain' ? 0.24 : 0.02;
+        if (weather === 'rain') { r = 42; g = 58; b = 74; }
+      } else if (timeOfDay >= 16.5 && timeOfDay < 19.5) {
+        const t = (timeOfDay - 16.5) / 3.0;
+        if (t < 0.45) {
           r = 235; g = 135; b = 68;
-          a = lerp(0.04, 0.22, t * 2);
+          a = lerp(0.04, 0.24, t / 0.45);
         } else {
-          const t2 = (t - 0.5) * 2;
-          r = Math.round(lerp(180, 18, t2));
-          g = Math.round(lerp(88, 26, t2));
-          b = Math.round(lerp(82, 54, t2));
-          a = lerp(0.22, 0.64, t2);
+          const t2 = (t - 0.45) / 0.55;
+          r = Math.round(lerp(150, 7, t2));
+          g = Math.round(lerp(75, 10, t2));
+          b = Math.round(lerp(72, 20, t2));
+          a = lerp(0.24, 0.95, t2);
         }
       } else {
-        // 깊은 별밤
-        r = 14; g = 22; b = 46;
-        a = weather === 'starfall' ? 0.60 : 0.66;
+        // 칠흑 같은 노지 한밤중 (후레쉬·모닥불·랜턴 비추는 곳만 선명히 보임!)
+        r = 6; g = 9; b = 18;
+        a = weather === 'starfall' ? 0.92 : 0.955;
       }
 
       return { r, g, b, alpha: a };
@@ -1372,20 +1396,23 @@
 
     _drawLightingPass(ctx, world) {
       const tint = this._getAmbientTint(world.state.timeOfDay, world.state.weather);
-      if (tint.alpha <= 0.03) return;
+      if (tint.alpha <= 0.03) {
+        this._drawBearCompass(ctx, world);
+        return;
+      }
 
       const lw = this.lightCanvas.width;
       const lh = this.lightCanvas.height;
       const lctx = this.lightCtx;
       const sxRatio = lw / this.width;
       const syRatio = lh / this.height;
+      const p = world.state.player;
 
       lctx.save();
       lctx.clearRect(0, 0, lw, lh);
       lctx.fillStyle = `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${tint.alpha})`;
       lctx.fillRect(0, 0, lw, lh);
 
-      // 광원 구멍 뚫기 (어둠을 부드럽게 걷어냄)
       lctx.globalCompositeOperation = 'destination-out';
 
       const punchLight = (wx, wy, radiusWorld, strength) => {
@@ -1395,9 +1422,9 @@
         const lr = radiusWorld * this.cam.zoom * sxRatio;
         if (lx + lr < 0 || lx - lr > lw || ly + lr < 0 || ly - lr > lh) return;
 
-        const grad = lctx.createRadialGradient(lx, ly, lr * 0.08, lx, ly, lr);
+        const grad = lctx.createRadialGradient(lx, ly, lr * 0.06, lx, ly, lr);
         grad.addColorStop(0, `rgba(0,0,0,${strength})`);
-        grad.addColorStop(0.55, `rgba(0,0,0,${strength * 0.55})`);
+        grad.addColorStop(0.55, `rgba(0,0,0,${strength * 0.58})`);
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         lctx.fillStyle = grad;
         lctx.beginPath();
@@ -1405,21 +1432,66 @@
         lctx.fill();
       };
 
-      const warmGlows = [];
+      // 부채꼴 후레쉬 광선 구멍 뚫기 (후레쉬 비추는 방향만 선명히 보임!)
+      const punchCone = (wx, wy, angle, rangeWorld, halfSpread, strength) => {
+        const scr = this.worldToScreen(wx, wy);
+        const lx = scr.x * sxRatio;
+        const ly = scr.y * syRatio;
+        const lr = rangeWorld * this.cam.zoom * sxRatio;
 
-      // 캠퍼 기본 헤드랜턴 은은한 시야 확보
-      if (tint.alpha > 0.35) {
-        punchLight(world.state.player.x, world.state.player.y - 10, 95, 0.55);
+        // 부드러운 외곽 페더링을 위해 3단계 부채꼴 중첩
+        [
+          { multSpread: 1.28, multAlpha: 0.35 },
+          { multSpread: 1.08, multAlpha: 0.65 },
+          { multSpread: 0.88, multAlpha: 1.0 }
+        ].forEach((layer) => {
+          const grad = lctx.createRadialGradient(lx, ly, 2, lx, ly, lr);
+          grad.addColorStop(0, `rgba(0,0,0,${strength * layer.multAlpha})`);
+          grad.addColorStop(0.68, `rgba(0,0,0,${strength * 0.78 * layer.multAlpha})`);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          lctx.fillStyle = grad;
+          lctx.beginPath();
+          lctx.moveTo(lx, ly);
+          lctx.arc(lx, ly, lr, angle - halfSpread * layer.multSpread, angle + halfSpread * layer.multSpread);
+          lctx.closePath();
+          lctx.fill();
+        });
+      };
+
+      const warmGlows = [];
+      const hasTacLight = Boolean(world.state.ownedGear.tactical_flashlight);
+
+      // 1) 플레이어 시야: 후레쉬 OFF면 발밑 윤곽만 아주 희미하게 보여 거의 암흑!
+      //    후레쉬 ON이면 가리키는 방향 부채꼴 영역을 환하게 비춤!
+      if (p.inJeep && world.jeep) {
+        // 지프 차 안 대피 시: 실내등 + 전방 강력한 듀얼 헤드라이트 빔!
+        punchLight(world.jeep.x, world.jeep.y - 14, 95, 0.92);
+        punchCone(world.jeep.x + 56, world.jeep.y - 10, 0.05, 390, 0.48, 0.98);
+        warmGlows.push({ x: world.jeep.x, y: world.jeep.y - 16, r: 75, col: '255, 215, 130', a: 0.22 });
+      } else if (p.flashlightOn && (p.flashlightBattery || 0) > 0) {
+        const beamRange = hasTacLight ? 435 : 300;
+        const spread = hasTacLight ? 0.54 : 0.42;
+        punchLight(p.x, p.y - 18, 42, 0.78); // 손 주변 반사광
+        punchCone(p.x + p.facing * 8, p.y - 24, p.aimAngle || 0, beamRange, spread, 0.99);
+      } else {
+        // 후레쉬가 꺼져 있으면 내 발끝 24px만 겨우 윤곽 감지 (진짜 노지의 어둠!)
+        punchLight(p.x, p.y - 12, 26, 0.24);
       }
 
-      // 설치 기어 광원 (화로, 화목난로, 등유랜턴, 가랜드, 밤 텐트 창문)
+      // 지프 미등 은은한 위치 표시 (곰 출현 시 차를 찾을 수 있도록 희미한 호박색 미등)
+      if (world.jeep && !p.inJeep) {
+        punchLight(world.jeep.x - 56, world.jeep.y - 12, 34, 0.48);
+        warmGlows.push({ x: world.jeep.x - 56, y: world.jeep.y - 12, r: 26, col: '255, 120, 60', a: 0.22 });
+      }
+
+      // 2) 설치 기어 광원 (화로, 화목난로, 등유랜턴, 가랜드, 텐트 무드등)
       world.getPlacedGearList().forEach((g) => {
         const info = world.getGearInfo(g.gearId);
         if (!info) return;
         if (info.category === 'fire' && g.lit) {
           const flicker = 1 + Math.sin(this.time * 11 + g.x) * 0.04;
-          const r = (175 + (g.fuel || 50) * 0.85) * flicker;
-          punchLight(g.x, g.y - 8, r, 0.96);
+          const r = (168 + (g.fuel || 50) * 0.85) * flicker;
+          punchLight(g.x, g.y - 8, r, 0.97);
           warmGlows.push({
             x: g.x,
             y: g.y - 8,
@@ -1428,19 +1500,25 @@
             a: 0.22
           });
         } else if (info.category === 'light') {
-          const r = info.lightRadius || 120;
-          punchLight(g.x, g.y - 16, r, 0.92);
+          const r = info.lightRadius || 125;
+          punchLight(g.x, g.y - 16, r, 0.95);
           warmGlows.push({ x: g.x, y: g.y - 16, r: r * 0.8, col: '255, 205, 115', a: 0.20 });
-        } else if (info.category === 'shelter' && tint.alpha > 0.35) {
-          punchLight(g.x, g.y - 6, 72, 0.72);
-          warmGlows.push({ x: g.x, y: g.y - 6, r: 58, col: '255, 210, 125', a: 0.14 });
+        } else if (info.category === 'shelter' && tint.alpha > 0.4) {
+          punchLight(g.x, g.y - 6, 54, 0.62);
+          warmGlows.push({ x: g.x, y: g.y - 6, r: 44, col: '255, 210, 125', a: 0.12 });
         }
       });
 
-      // 반딧불이 광원
+      // 3) 멀찍이 있는 이웃 캠퍼 NPC 모닥불 불빛
+      if (world.npcVisit && world.npcVisit.active) {
+        punchLight(world.npcVisit.x, world.npcVisit.y, 145, 0.94);
+        warmGlows.push({ x: world.npcVisit.x, y: world.npcVisit.y, r: 115, col: '255, 180, 90', a: 0.20 });
+      }
+
+      // 4) 반딧불이 광원
       world.wildlifeEntities.forEach((w) => {
         if (w.id === 'firefly') {
-          punchLight(w.x, w.y - 10, 38, 0.65);
+          punchLight(w.x, w.y - 10, 38, 0.72);
         }
       });
 
@@ -1449,7 +1527,29 @@
       // 메인 화면에 어둠 마스크 합성
       ctx.drawImage(this.lightCanvas, 0, 0, this.width, this.height);
 
-      // 따뜻한 호박색 빛 번짐(Additive Warm Halo) 추가
+      // 후레쉬 볼류메트릭 빛줄기 연출 (후레쉬 ON 시 공기 중 은은한 광선 콘 표시)
+      if (!p.inJeep && p.flashlightOn && (p.flashlightBattery || 0) > 0 && tint.alpha > 0.25) {
+        const srcScr = this.worldToScreen(p.x + p.facing * 12, p.y - 26);
+        const beamR = (hasTacLight ? 420 : 285) * this.cam.zoom;
+        const spread = hasTacLight ? 0.50 : 0.38;
+        const ang = p.aimAngle || 0;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const bGrad = ctx.createRadialGradient(srcScr.x, srcScr.y, 4, srcScr.x, srcScr.y, beamR);
+        bGrad.addColorStop(0, 'rgba(255, 250, 220, 0.22)');
+        bGrad.addColorStop(0.6, 'rgba(245, 245, 225, 0.08)');
+        bGrad.addColorStop(1, 'rgba(245, 245, 225, 0)');
+        ctx.fillStyle = bGrad;
+        ctx.beginPath();
+        ctx.moveTo(srcScr.x, srcScr.y);
+        ctx.arc(srcScr.x, srcScr.y, beamR, ang - spread, ang + spread);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 따뜻한 호박색 빛 번짐(Additive Warm Halo)
       if (tint.alpha > 0.18 && warmGlows.length > 0) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -1466,6 +1566,50 @@
         }
         ctx.restore();
       }
+
+      // 어둠 속에서도 번뜩이는 멧돼지/곰의 붉은 안광 연출!!
+      if (world.threat && world.threat.active && tint.alpha > 0.5) {
+        const th = world.threat;
+        const eyeY = th.type === 'bear' ? th.y - 44 : th.y - 22;
+        const eyeX = th.x + (th.facing || 1) * (th.type === 'bear' ? 32 : 20);
+        const scr = this.worldToScreen(eyeX, eyeY);
+        ctx.save();
+        ctx.fillStyle = '#ff3824';
+        ctx.shadowColor = '#ff3824';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(scr.x - 3, scr.y, 2.6, 0, Math.PI * 2);
+        ctx.arc(scr.x + 3, scr.y, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      this._drawBearCompass(ctx, world);
+    }
+
+    _drawBearCompass(ctx, world) {
+      // 곰/멧돼지 습격 시 내 지프 차량 방향과 거리를 알려주는 생존 나침반 표시
+      if (!world.threat || !world.threat.active || world.state.player.inJeep || !world.jeep) return;
+      const p = world.state.player;
+      const d = Math.hypot(world.jeep.x - p.x, world.jeep.y - p.y);
+      const ang = Math.atan2(world.jeep.y - p.y, world.jeep.x - p.x);
+      const pScr = this.worldToScreen(p.x, p.y - 30);
+
+      const indX = pScr.x + Math.cos(ang) * 58;
+      const indY = pScr.y + Math.sin(ang) * 58;
+
+      ctx.save();
+      ctx.translate(indX, indY);
+      ctx.fillStyle = world.threat.type === 'bear' ? 'rgba(255, 75, 75, 0.92)' : 'rgba(232, 176, 84, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(-48, -13, 96, 24, 12);
+      ctx.fill();
+      ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🚙 차 ${Math.round(d / 18)}m`, 0, -1);
+      ctx.restore();
     }
 
     _drawWeatherScreenOverlay(ctx, world) {

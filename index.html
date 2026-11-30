@@ -2,32 +2,46 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>솔바람 노지 (Pinewind Wild Camp) — 잔잔한 노지캠핑 시뮬레이션</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#171731" />
+  <title>솔바람 노지 — 잔잔한 노지캠핑 시뮬레이션</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <!-- 2.5D 쿼터뷰 메인 캔버스 -->
   <canvas id="game-canvas"></canvas>
 
-  <!-- 첫 입장 감성 웰컴 오버레이 -->
+  <!-- Weekend Embers 감성 픽셀 애니메이션 타이틀 화면 -->
   <div id="intro-overlay">
-    <div class="intro-card">
-      <div class="intro-badge">🌲 잔잔한 힐링 노지캠핑 게임</div>
-      <h1>솔바람 노지</h1>
-      <p class="intro-sub">
-        강변의 여울 소리, 타프 위로 떨어지는 빗방울, 타닥거리는 장작불과 새벽 물안개.<br />
-        나만의 박지를 꾸미고 사계절의 노지를 유유자적 기록해보세요.
-      </p>
-      <div class="intro-features">
-        <span>⛺ 텐트·타프·차박 자유배치</span>
-        <span>🔥 부시크래프트 &amp; 불멍</span>
-        <span>☕ 드립커피 &amp; 캠핑요리</span>
-        <span>🎣 여울·바다 노지낚시</span>
-        <span>🦌 야생동물 &amp; 별자리 도감</span>
-        <span>🎧 실시간 자연 ASMR 믹서</span>
+    <section class="title-screen-stage" aria-label="솔바람 노지 타이틀 화면">
+      <img id="title-camp-art" class="title-scenery" draggable="false" width="418" height="235" alt="보름달과 은하수 아래 산비탈 노지 야영 풍경" />
+      <canvas id="title-night-scene" class="title-scenery" width="418" height="235" aria-hidden="true" hidden></canvas>
+      <h1 id="title-h1" aria-label="솔바람 노지">
+        <canvas id="title-logo-canvas" width="88" height="55" aria-hidden="true"></canvas>
+      </h1>
+      <div id="title-menu" class="title-menu">
+        <button id="btn-start-camp" class="pixel-title-btn" type="button">
+          <canvas class="ember-icon" width="9" height="11" aria-hidden="true"></canvas>야영 시작
+        </button>
+        <button id="btn-title-watch" class="pixel-title-btn pixel-btn-secondary" type="button">불멍 보기</button>
       </div>
-      <button id="btn-start-camp" class="btn-primary-large">🔥 노지 야영 시작하기 (사운드 ON)</button>
+      <button id="btn-title-back" class="pixel-title-btn title-return" type="button" hidden>제목 보기</button>
+      <button id="btn-title-motion" class="pixel-title-btn title-motion" type="button" aria-label="움직임 일시정지" title="움직임 일시정지" hidden>
+        <span aria-hidden="true"></span>
+      </button>
+    </section>
+  </div>
+
+  <!-- 중환자실(ICU) 입원 시네마틱 오버레이 (멧돼지/곰 회피 실패 시 발동!) -->
+  <div id="icu-overlay" class="hidden">
+    <div class="icu-card">
+      <div class="icu-header-badge">🚑 응급 후송 · 집중치료실(ICU) 입원</div>
+      <div class="icu-canvas-frame">
+        <canvas id="icu-canvas" width="480" height="270"></canvas>
+      </div>
+      <h2 id="icu-cause-title">진단명: 야간 맹수 조우로 인한 다발성 외상</h2>
+      <p id="icu-cause-desc">담당의 소견: "노지에서 밤에 곰을 만나면 도끼 말고 무조건 차 문을 잠그셔야 합니다!"</p>
+      <button id="btn-icu-discharge" class="btn-primary-large">🏥 퇴원 수속 밟고 다음 날 아침 박지로 복귀하기</button>
     </div>
   </div>
 
@@ -36,41 +50,48 @@
     <div class="hud-box hud-left">
       <div>
         <div id="hud-spot-name">홍천 소나무 자갈강변</div>
-        <div id="hud-env-line">가을 1일차 · 17:12 · ☀️ 맑음 (16°C)</div>
+        <div id="hud-env-line">가을 1일차 · 17:30 · ☀️ 맑음 (16°C)</div>
       </div>
       <button id="btn-time-speed" class="btn-hud" title="시간 흐름 속도 변경">⏳ 잔잔 1x</button>
     </div>
 
     <div class="hud-box hud-center">
       <div class="stat-bars">
-        <div class="stat-item" title="온기 (화로·텐트·따뜻한 음료로 유지)">
+        <div class="stat-item" title="온기">
           <span>🔥 온기</span>
           <div class="bar-track"><div id="bar-warmth" class="bar-fill warmth" style="width:84%"></div></div>
         </div>
-        <div class="stat-item" title="포만감 (캠핑 요리와 간식으로 회복)">
+        <div class="stat-item" title="포만감">
           <span>🍙 포만</span>
           <div class="bar-track"><div id="bar-satiety" class="bar-fill satiety" style="width:80%"></div></div>
         </div>
-        <div class="stat-item" title="평온 (불멍·타프 우중캠핑·클린 박지로 상승)">
+        <div class="stat-item" title="평온">
           <span>🍃 평온</span>
           <div class="bar-track"><div id="bar-serenity" class="bar-fill serenity" style="width:88%"></div></div>
         </div>
       </div>
       <div class="currency-pills">
         <span id="hud-level" class="pill" title="캠퍼 레벨">Lv.1</span>
-        <span class="pill" title="평온 포인트 (장비·식재료 해금)">✨ <span id="hud-points">35 P</span></span>
-        <span class="pill" title="자연 친화도 (클린 캠핑 LNT & 동물 교감)">🌱 <span id="hud-harmony">5</span></span>
-        <span id="hud-flow-badge" class="pill flow" title="온기·포만·평온이 모두 충만해 추가 평온 포인트를 얻습니다!">✨ 충만한 야영</span>
+        <span class="pill" title="평온 포인트">✨ <span id="hud-points">35 P</span></span>
+        <span class="pill" title="자연 친화도">🌱 <span id="hud-harmony">5</span></span>
+        <span id="hud-flow-badge" class="pill flow">✨ 충만한 야영</span>
       </div>
     </div>
 
     <div class="hud-right">
-      <button id="btn-auto-cozy" class="btn-hud" title="켜두기만 해도 캠퍼가 스스로 불을 돌보고 쉬는 방치 힐링 모드">🤖 유유자적</button>
-      <button id="btn-mixer" class="btn-hud" title="모닥불·빗소리·물소리 개별 볼륨 조절">🎧 ASMR</button>
-      <button id="btn-zen" class="btn-hud" title="UI를 숨기고 화면 가득 불멍 감상 (단축키 Z)">🧘 불멍모드</button>
-      <button class="btn-hud" data-modal="settings" title="세이브 백업 및 조작법">⚙️</button>
+      <button id="btn-flashlight" class="btn-hud" title="어두운 밤길을 마우스 방향으로 비추는 후레쉬 (단축키 F · 지프차에서 충전)">🔦 후레쉬 OFF (100%) [F]</button>
+      <button id="btn-auto-cozy" class="btn-hud" title="방치 힐링 모드">🤖 유유자적</button>
+      <button id="btn-mixer" class="btn-hud" title="자연 ASMR 사운드 믹서">🎧 ASMR</button>
+      <button id="btn-zen" class="btn-hud" title="UI를 숨기고 불멍 감상 (단축키 Z)">🧘 불멍모드</button>
+      <button class="btn-hud" data-modal="settings" title="야간 이벤트 테스트 및 세이브">⚙️</button>
     </div>
   </header>
+
+  <!-- 야간 멧돼지 / 반달가슴곰 긴급 미션 배너 -->
+  <div id="threat-banner" class="hidden">
+    <span id="threat-banner-text">🐗 야간 돌발 미션!</span>
+    <button id="btn-threat-action" class="btn-small btn-warm">🪓 도끼 휘두르기</button>
+  </div>
 
   <!-- 실시간 ASMR 믹서 패널 -->
   <aside id="asmr-panel" class="hidden">
@@ -156,9 +177,11 @@
     </div>
   </div>
 
-  <!-- 순수 바닐라 모듈 스크립트 (설치/빌드 없이 file:// 및 웹서버 모두 완벽 동작) -->
+  <!-- 순수 바닐라 모듈 스크립트 -->
   <script defer src="js/data.js"></script>
   <script defer src="js/audio.js"></script>
+  <script defer src="js/title_scene.js"></script>
+  <script defer src="js/sprites.js"></script>
   <script defer src="js/world.js"></script>
   <script defer src="js/render.js"></script>
   <script defer src="js/ui.js"></script>
