@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>솔바람 노지 (Pinewind Wild Camp) — 잔잔한 노지캠핑 시뮬레이션</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 2.5D 쿼터뷰 메인 캔버스 -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- 첫 입장 감성 웰컴 오버레이 -->
+  <div id="intro-overlay">
+    <div class="intro-card">
+      <div class="intro-badge">🌲 잔잔한 힐링 노지캠핑 게임</div>
+      <h1>솔바람 노지</h1>
+      <p class="intro-sub">
+        강변의 여울 소리, 타프 위로 떨어지는 빗방울, 타닥거리는 장작불과 새벽 물안개.<br />
+        나만의 박지를 꾸미고 사계절의 노지를 유유자적 기록해보세요.
+      </p>
+      <div class="intro-features">
+        <span>⛺ 텐트·타프·차박 자유배치</span>
+        <span>🔥 부시크래프트 &amp; 불멍</span>
+        <span>☕ 드립커피 &amp; 캠핑요리</span>
+        <span>🎣 여울·바다 노지낚시</span>
+        <span>🦌 야생동물 &amp; 별자리 도감</span>
+        <span>🎧 실시간 자연 ASMR 믹서</span>
+      </div>
+      <button id="btn-start-camp" class="btn-primary-large">🔥 노지 야영 시작하기 (사운드 ON)</button>
+    </div>
+  </div>
+
+  <!-- 상단 HUD -->
+  <header id="top-hud">
+    <div class="hud-box hud-left">
+      <div>
+        <div id="hud-spot-name">홍천 소나무 자갈강변</div>
+        <div id="hud-env-line">가을 1일차 · 17:12 · ☀️ 맑음 (16°C)</div>
+      </div>
+      <button id="btn-time-speed" class="btn-hud" title="시간 흐름 속도 변경">⏳ 잔잔 1x</button>
+    </div>
+
+    <div class="hud-box hud-center">
+      <div class="stat-bars">
+        <div class="stat-item" title="온기 (화로·텐트·따뜻한 음료로 유지)">
+          <span>🔥 온기</span>
+          <div class="bar-track"><div id="bar-warmth" class="bar-fill warmth" style="width:84%"></div></div>
+        </div>
+        <div class="stat-item" title="포만감 (캠핑 요리와 간식으로 회복)">
+          <span>🍙 포만</span>
+          <div class="bar-track"><div id="bar-satiety" class="bar-fill satiety" style="width:80%"></div></div>
+        </div>
+        <div class="stat-item" title="평온 (불멍·타프 우중캠핑·클린 박지로 상승)">
+          <span>🍃 평온</span>
+          <div class="bar-track"><div id="bar-serenity" class="bar-fill serenity" style="width:88%"></div></div>
+        </div>
+      </div>
+      <div class="currency-pills">
+        <span id="hud-level" class="pill" title="캠퍼 레벨">Lv.1</span>
+        <span class="pill" title="평온 포인트 (장비·식재료 해금)">✨ <span id="hud-points">35 P</span></span>
+        <span class="pill" title="자연 친화도 (클린 캠핑 LNT & 동물 교감)">🌱 <span id="hud-harmony">5</span></span>
+        <span id="hud-flow-badge" class="pill flow" title="온기·포만·평온이 모두 충만해 추가 평온 포인트를 얻습니다!">✨ 충만한 야영</span>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button id="btn-auto-cozy" class="btn-hud" title="켜두기만 해도 캠퍼가 스스로 불을 돌보고 쉬는 방치 힐링 모드">🤖 유유자적</button>
+      <button id="btn-mixer" class="btn-hud" title="모닥불·빗소리·물소리 개별 볼륨 조절">🎧 ASMR</button>
+      <button id="btn-zen" class="btn-hud" title="UI를 숨기고 화면 가득 불멍 감상 (단축키 Z)">🧘 불멍모드</button>
+      <button class="btn-hud" data-modal="settings" title="세이브 백업 및 조작법">⚙️</button>
+    </div>
+  </header>
+
+  <!-- 실시간 ASMR 믹서 패널 -->
+  <aside id="asmr-panel" class="hidden">
+    <div class="asmr-header">
+      <span>🎧 자연 ASMR 사운드 믹서</span>
+      <button id="asmr-close-btn" class="btn-icon-close">✕</button>
+    </div>
+    <div class="mixer-row">
+      <span>🔊 전체 볼륨</span>
+      <input id="mix-master" type="range" min="0" max="100" value="75" />
+    </div>
+    <div class="mixer-row">
+      <span>🔥 장작불 타닥임</span>
+      <input id="mix-fire" type="range" min="0" max="100" value="80" />
+    </div>
+    <div class="mixer-row">
+      <span>🌧️ 우중·타프 빗소리</span>
+      <input id="mix-rain" type="range" min="0" max="100" value="75" />
+    </div>
+    <div class="mixer-row">
+      <span>🍃 솔바람 소리</span>
+      <input id="mix-wind" type="range" min="0" max="100" value="55" />
+    </div>
+    <div class="mixer-row">
+      <span>🌊 여울물·파도 소리</span>
+      <input id="mix-water" type="range" min="0" max="100" value="60" />
+    </div>
+    <div class="mixer-row">
+      <span>🦉 산새·풀벌레·부엉이</span>
+      <input id="mix-nature" type="range" min="0" max="100" value="60" />
+    </div>
+    <div class="mixer-row">
+      <span>🎸 어쿠스틱 선율</span>
+      <input id="mix-music" type="range" min="0" max="100" value="45" />
+    </div>
+    <button id="btn-mute" class="btn-small" style="width:100%;margin-top:6px;">🔊 전체 소리 켜짐</button>
+  </aside>
+
+  <!-- 장비 배치 모드 안내 배너 -->
+  <div id="placement-banner" class="hidden">
+    <span>📍 설치할 위치를 클릭하세요 (우클릭 또는 ESC로 취소)</span>
+    <button id="btn-cancel-place" class="btn-small">취소</button>
+  </div>
+
+  <!-- 토스트 메시지 -->
+  <div id="toast-box"></div>
+
+  <!-- 모바일 가상 조이스틱 -->
+  <div id="joystick-zone">
+    <div id="joystick-knob"></div>
+  </div>
+
+  <!-- 우측 하단 줌 버튼 -->
+  <div id="zoom-controls">
+    <button id="btn-zoom-in" class="btn-zoom" title="확대">+</button>
+    <button id="btn-zoom-out" class="btn-zoom" title="축소">−</button>
+  </div>
+
+  <!-- 불멍 감상 모드 종료 버튼 -->
+  <button id="btn-zen-exit">🧘 불멍 감상 마치기 [Z]</button>
+
+  <!-- 하단 메인 컨텐츠 독 -->
+  <nav id="bottom-dock">
+    <button id="btn-interact">🌿 주변 살피기 [Space]</button>
+    <div class="dock-bar">
+      <button class="dock-btn" data-modal="bag">🎒 배낭·장작 [1]</button>
+      <button class="dock-btn" data-modal="cook">🍳 요리·커피 [2]</button>
+      <button class="dock-btn" data-modal="gear">⛺ 사이트·기어 [3]</button>
+      <button class="dock-btn" data-modal="map">🗺️ 전국 노지 [4]</button>
+      <button class="dock-btn" data-modal="stars">🌌 별자리 [5]</button>
+      <button class="dock-btn" data-modal="compendium">📖 일지·도감 [6]</button>
+    </div>
+  </nav>
+
+  <!-- 공통 모달 창 -->
+  <div id="modal-backdrop" class="hidden">
+    <div class="modal-window">
+      <div class="modal-header">
+        <h3 id="modal-title">메뉴</h3>
+        <button id="modal-close-btn" class="btn-icon-close">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 순수 바닐라 모듈 스크립트 (설치/빌드 없이 file:// 및 웹서버 모두 완벽 동작) -->
+  <script defer src="js/data.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/world.js"></script>
+  <script defer src="js/render.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>
