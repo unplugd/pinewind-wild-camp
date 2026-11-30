@@ -563,6 +563,7 @@
 
       this.renderFn(0);
       canvas.hidden = false;
+      source.hidden = true;
       if (motionBtn) {
         motionBtn.hidden = false;
         motionBtn.dataset.playing = 'true';

@@ -15,21 +15,45 @@
   --font-ui: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
 }
 
-* {
+*, *::before, *::after {
   box-sizing: border-box;
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-user-drag: none;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+input[type="text"], textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default !important;
+}
+
+button * {
+  pointer-events: none;
 }
 
 html, body {
   margin: 0;
   padding: 0;
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: #141c18;
   color: var(--text-main);
   font-family: var(--font-ui);
+}
+
+canvas, img {
+  -webkit-touch-callout: none !important;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 #game-canvas {
@@ -653,6 +677,17 @@ body.zen-active #btn-zen-exit {
 #modal-body {
   padding: 18px 22px;
   overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+#modal-body * {
+  touch-action: pan-y manipulation;
+}
+
+.dock-bar {
+  touch-action: pan-x manipulation;
 }
 
 #modal-body::-webkit-scrollbar {

@@ -928,7 +928,11 @@
       if (!sCanvas) return;
       const sctx = sCanvas.getContext('2d');
 
-      sCanvas.addEventListener('click', (ev) => {
+      sCanvas.addEventListener('touchstart', (ev) => {
+        ev.preventDefault();
+      }, { passive: false });
+
+      sCanvas.addEventListener('pointerdown', (ev) => {
         const rect = sCanvas.getBoundingClientRect();
         const nx = (ev.clientX - rect.left) / rect.width;
         const ny = (ev.clientY - rect.top) / rect.height;

@@ -279,8 +279,17 @@
       world.movePlayerTo(wx, wy);
     });
 
+    // 모바일 캔버스 길게 누르기 시 iOS/Android 이미지 복사·저장 콜아웃 및 돋보기 원천 차단!
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      // 모바일 터치 길게 누르기로 발생한 contextmenu에서는 장비 회수가 오작동하지 않도록 보호
+      if (e.pointerType === 'touch' || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && e.button !== 2)) {
+        return;
+      }
       if (world.placement.active) {
         world.placement.active = false;
         ui.updateHUD();
@@ -313,6 +322,10 @@
       let activeId = null;
       let centerX = 0;
       let centerY = 0;
+
+      joyZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+      }, { passive: false });
 
       joyZone.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -351,6 +364,93 @@
     }
   }
 
+  // ==========================================================================
+  // 모바일 브라우저 전용: 더블탭 확대 · 핀치 줌 · 길게 누르기 이미지복사/콜아웃 완벽 방지
+  // ==========================================================================
+  function setupMobileTouchGuards() {
+    const isTextInput = (el) => {
+      if (!el || !el.tagName) return false;
+      if (el.tagName === 'TEXTAREA') return true;
+      return el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'search');
+    };
+
+    // 1) 전역 우클릭 / 길게 누르기 컨텍스트 메뉴('이미지 복사', '공유' 등) 원천 차단
+    document.addEventListener('contextmenu', (e) => {
+      if (!isTextInput(e.target)) {
+        e.preventDefault();
+      }
+    }, { capture: true });
+
+    // 2) 텍스트 선택 및 이미지 드래그 차단
+    document.addEventListener('selectstart', (e) => {
+      if (!isTextInput(e.target)) {
+        e.preventDefault();
+      }
+    });
+
+    document.addEventListener('dragstart', (e) => {
+      e.preventDefault();
+    });
+
+    // 3) 더블탭 / 더블클릭 화면 확대 방지
+    document.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+
+    // 4) iOS Safari 전용 제스처 핀치 줌 차단
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
+      document.addEventListener(evtName, (e) => {
+        e.preventDefault();
+      }, { passive: false });
+    });
+
+    // 5) 멀티터치 줌 및 캔버스/배경 롱프레스 콜아웃 차단
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+        return;
+      }
+      const tgt = e.target;
+      if (!tgt || !tgt.closest) return;
+
+      // 캔버스나 이미지를 직접 길게 누를 때 iOS '이미지 복사' 팝업 차단
+      if ((tgt.tagName === 'CANVAS' || tgt.tagName === 'IMG') && !tgt.closest('button')) {
+        e.preventDefault();
+        return;
+      }
+
+      // 타이틀 화면 / 중환자실 오버레이 빈 배경 길게 누르기 시 콜아웃 차단 (버튼 클릭은 정상 통과)
+      if ((tgt.closest('#intro-overlay') || tgt.closest('#icu-overlay')) && !tgt.closest('button')) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    // 6) 모바일 바운스 스크롤 및 두 손가락 줌 이동 차단 (모달 내부 스크롤과 슬라이더만 허용)
+    document.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+        return;
+      }
+      const tgt = e.target;
+      if (!tgt || !tgt.closest) return;
+      if (!tgt.closest('#modal-body, .dock-bar, input[type="range"]')) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    // 7) 빠른 연속 터치(touchend) 시 일부 모바일 브라우저의 강제 확대 방지
+    let lastTouchEnd = 0;
+    document.addEventListener('touchend', (e) => {
+      const now = Date.now();
+      const tgt = e.target;
+      const isInteractive = tgt && tgt.closest && tgt.closest('button, input, label, a, #modal-body');
+      if (now - lastTouchEnd < 320 && !isInteractive) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    }, { passive: false });
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     const canvas = document.getElementById('game-canvas');
     const world = window.NojiWorld;
@@ -363,6 +463,7 @@
     renderer.cam.x = world.state.player.x;
     renderer.cam.y = world.state.player.y - 14;
     ui.init(world, renderer, audio);
+    setupMobileTouchGuards();
     setupInputs(canvas, world, renderer, ui, audio);
 
     // Weekend Embers 감성 픽셀 타이틀 화면 초기화
