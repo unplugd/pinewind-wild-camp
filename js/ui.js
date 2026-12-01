@@ -189,6 +189,17 @@
         this.updateHUD();
       });
 
+      document.getElementById('btn-open-offroad')?.addEventListener('click', () => {
+        this.audio.init();
+        window.NojiOffroad?.open();
+      });
+
+      document.getElementById('btn-interior-offroad')?.addEventListener('click', () => {
+        this.audio.init();
+        this.closeInteriorScene();
+        window.NojiOffroad?.open();
+      });
+
       document.getElementById('btn-interior-customize')?.addEventListener('click', () => {
         this.audio.init();
         this.gearTab = 'vehicles';
@@ -1891,13 +1902,16 @@
           </p>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <button class="btn-primary-large" id="btn-gear-start-offroad" style="flex:2;min-width:220px;">
+              ⛰️ [${escHtml(activeVeh.name.split('(')[0].trim())}] 오프로드 험로 주행 출발!
+            </button>
             ${activeVeh.hasInterior ? `
-              <button class="btn-primary-large" id="btn-enter-cabin-now" style="flex:2;min-width:220px;">
-                🚪 [${escHtml(activeVeh.name.split('(')[0].trim())}] 실내 차박 라운지 입장
+              <button class="btn-small btn-warm" id="btn-enter-cabin-now" style="flex:1.4;min-width:190px;padding:10px 14px;">
+                🚪 실내 차박 라운지 입장
               </button>
             ` : ''}
-            <button class="btn-small btn-warm" id="btn-rotate-vehicle" style="flex:1;min-width:190px;padding:10px 14px;">
-              🔄 차량 주차 방향 회전 (${escHtml(this.world.getVehicleRotLabel())})
+            <button class="btn-small btn-warm" id="btn-rotate-vehicle" style="flex:1;min-width:170px;padding:10px 14px;">
+              🔄 주차 방향 (${escHtml(this.world.getVehicleRotLabel())})
             </button>
           </div>
 
@@ -1960,6 +1974,11 @@
             }).join('')}
           </div>
         `;
+
+        content.querySelector('#btn-gear-start-offroad')?.addEventListener('click', () => {
+          this.closeModal();
+          window.NojiOffroad?.open(s.activeVehicle);
+        });
 
         content.querySelector('#btn-enter-cabin-now')?.addEventListener('click', () => {
           this.closeModal();
@@ -2717,6 +2736,7 @@
           <h4>🧪 출시 밸런스 QA & 하이라이트 컨텐츠 즉시 체험</h4>
           <div class="settings-btn-row">
             <button class="btn-small btn-warm" id="btn-qa-fund">🪙 QA 테스트 자금 보급 (+10,000G · +1,000💎)</button>
+            <button class="btn-small btn-warm" id="btn-test-offroad">⛰️ 오프로드 험로 주행 미니게임 (구형 SM5 진흙 조난!)</button>
             <button class="btn-small btn-danger" id="btn-test-albakgi">⛺ 불법 알박기 텐트 소환 (🔥불지르기 체험)</button>
             <button class="btn-small btn-danger" id="btn-test-heckle">💢 시비 민폐족 소환 (혼내주기·도끼 주의)</button>
             <button class="btn-small btn-danger" id="btn-test-brawl">💥 민폐족끼리 패싸움 & 경찰 출동 체험</button>
@@ -2759,6 +2779,13 @@
         this.showToast('🧪 QA 테스트 보급 완료! (+10,000G · +1,000💎 · 자작나무 원목 +2)');
         this.renderModalContent();
         this.updateHUD();
+      });
+      el.querySelector('#btn-test-offroad')?.addEventListener('click', () => {
+        this.world.state.ownedVehicles.vw_t1 = true;
+        this.world.state.ownedVehicles.defender_110 = true;
+        this.world.state.ownedVehicles.unimog_u5023 = true;
+        this.closeModal();
+        window.NojiOffroad?.open(this.world.state.activeVehicle);
       });
       el.querySelector('#btn-test-albakgi')?.addEventListener('click', () => {
         this.closeModal();

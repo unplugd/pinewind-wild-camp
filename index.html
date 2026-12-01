@@ -87,8 +87,41 @@
       <div class="interior-btn-grid">
         <button id="btn-interior-espresso" class="btn-small btn-warm">☕ 에스프레소 추출</button>
         <button id="btn-interior-sleep" class="btn-small btn-warm">🛏️ 침상 숙면 (아침 맞이)</button>
+        <button id="btn-interior-offroad" class="btn-small btn-warm">⛰️ 오프로드 험로 주행</button>
         <button id="btn-interior-customize" class="btn-small">🛠️ 실내 모듈 시공</button>
         <button id="btn-interior-exit" class="btn-small btn-danger">🚪 밖으로 나가기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2.5D 오프로드 험로 주행 미니게임 오버레이 (구입 차량 탑승 · 언덕·통나무·출렁다리·진흙탕+구형 SM5 조난!) -->
+  <div id="offroad-overlay" class="hidden">
+    <div class="icu-card offroad-card">
+      <div class="offroad-top-row">
+        <span id="offroad-zone-label" class="offroad-badge">⛰️ 제1구간: 급경사 자갈 고개 코스</span>
+        <span id="offroad-time-label" class="offroad-stat">⏱️ 0.0s · 0 km/h · 진행 0%</span>
+      </div>
+      <div class="offroad-prog-track">
+        <div id="offroad-prog-fill" class="offroad-prog-fill" style="width:0%"></div>
+      </div>
+      <div id="offroad-veh-chips" class="veh-chip-row"></div>
+      <div class="icu-canvas-frame offroad-frame">
+        <canvas id="offroad-canvas" width="640" height="320"></canvas>
+      </div>
+      <div id="offroad-result-banner" class="offroad-result hidden">
+        <div id="offroad-result-text">🏆 완주 성공!</div>
+      </div>
+      <div class="offroad-pedals">
+        <button id="btn-offroad-brake" class="pedal-btn pedal-brake" type="button">◀ 브레이크·후진 [A/←]</button>
+        <button id="btn-offroad-boost" class="pedal-btn pedal-boost" type="button">⚡ 4WD 락 부스트 [Space]</button>
+        <button id="btn-offroad-gas" class="pedal-btn pedal-gas" type="button">악셀 가속 [D/→] ▶</button>
+      </div>
+      <div class="offroad-sub-row">
+        <span class="offroad-hint">💡 팁: 통나무·언덕에서 [W/S] 차체 밸런스 · 진흙탕 구형 SM5 옆에서 [⚡4WD 락]으로 견인 구난 보너스!</span>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-offroad-retry" class="btn-small" type="button">🔄 다시 출발 [R]</button>
+          <button id="btn-offroad-close" class="btn-small btn-danger" type="button">🏕️ 박지 복귀 [ESC]</button>
+        </div>
       </div>
     </div>
   </div>
@@ -252,6 +285,7 @@
       <button class="dock-btn dock-btn-heart" data-modal="heroine">💕 서연·가족 [7]</button>
       <button class="dock-btn" data-modal="compendium">📖 일지·사진 [8]</button>
       <button class="dock-btn" data-modal="radio">📻 라디오·별 [9]</button>
+      <button class="dock-btn dock-btn-offroad" id="btn-open-offroad" type="button">⛰️ 오프로드 [O]</button>
     </div>
   </nav>
 
@@ -273,6 +307,7 @@
   <script defer src="js/sprites.js"></script>
   <script defer src="js/world.js"></script>
   <script defer src="js/render.js"></script>
+  <script defer src="js/offroad.js"></script>
   <script defer src="js/ui.js"></script>
   <script defer src="js/main.js"></script>
 </body>

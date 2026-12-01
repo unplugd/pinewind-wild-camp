@@ -67,6 +67,7 @@
       this.viewpoint = null;
       this.vistaState = { active: false };
       this.interiorState = { active: false };
+      this.offroadState = { active: false };
       this.heartEventState = { active: false, chapterData: null };
       this.treasureSpot = null;
       this.pendingTreasure = null;
@@ -479,6 +480,7 @@
       this.pendingTreasure = null;
       this.vistaState.active = false;
       this.interiorState.active = false;
+      this.offroadState = { active: false };
       this.heartEventState = { active: false, chapterData: null };
       this.icuState.active = false;
       this.policeStationState = { active: false, cause: 'axe_nuisance' };
@@ -2167,7 +2169,7 @@
     // 메인 시뮬레이션 루프
     // ========================================================================
     update(dt) {
-      if (this.icuState.active || this.policeStationState.active || this.weddingState.active || this.vistaState.active || this.heartEventState.active) return;
+      if (this.icuState.active || this.policeStationState.active || this.offroadState?.active || this.weddingState.active || this.vistaState.active || this.heartEventState.active) return;
 
       const s = this.state;
       const p = s.player;

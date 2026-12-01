@@ -51,6 +51,10 @@
         return;
       }
 
+      if (window.NojiOffroad && window.NojiOffroad.active) {
+        return;
+      }
+
       if (world.icuState.active) {
         if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) {
           e.preventDefault();
@@ -185,6 +189,12 @@
         return;
       }
 
+      if (e.code === 'KeyO') {
+        audio.init();
+        window.NojiOffroad?.open();
+        return;
+      }
+
       if (e.code === 'KeyG') {
         audio.init();
         world.strumCampGuitar();
@@ -258,7 +268,7 @@
       // 모바일 터치는 아래 touchstart 반반(좌: 다이나믹 조이스틱 / 우: 액션) 로직에서 처리
       if (e.pointerType === 'touch') return;
       if (e.button === 2) return;
-      if (world.icuState.active || world.policeStationState?.active || world.weddingState.active || world.vistaState?.active || world.interiorState?.active || world.heartEventState?.active) return;
+      if (world.icuState.active || world.policeStationState?.active || world.offroadState?.active || world.weddingState.active || world.vistaState?.active || world.interiorState?.active || world.heartEventState?.active) return;
       audio.init();
 
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
@@ -464,7 +474,7 @@
     canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
       if (window.NojiTitleScene && window.NojiTitleScene.active) return;
-      if (world.icuState.active || world.policeStationState?.active || world.weddingState.active || world.vistaState?.active || world.interiorState?.active || world.heartEventState?.active || ui.activeModal) return;
+      if (world.icuState.active || world.policeStationState?.active || world.offroadState?.active || world.weddingState.active || world.vistaState?.active || world.interiorState?.active || world.heartEventState?.active || ui.activeModal) return;
       audio.init();
 
       // 장비 피칭/배치 모드일 때는 터치한 지점에 바로 장비 설치
@@ -663,7 +673,7 @@
         return;
       }
 
-      if ((tgt.closest('#intro-overlay') || tgt.closest('#icu-overlay') || tgt.closest('#police-overlay') || tgt.closest('#wedding-overlay') || tgt.closest('#vista-overlay') || tgt.closest('#camper-interior-overlay') || tgt.closest('#heart-event-overlay')) && !tgt.closest('button')) {
+      if ((tgt.closest('#intro-overlay') || tgt.closest('#icu-overlay') || tgt.closest('#police-overlay') || tgt.closest('#offroad-overlay') || tgt.closest('#wedding-overlay') || tgt.closest('#vista-overlay') || tgt.closest('#camper-interior-overlay') || tgt.closest('#heart-event-overlay')) && !tgt.closest('button')) {
         e.preventDefault();
       }
     }, { passive: false });
@@ -704,6 +714,9 @@
     renderer.cam.x = world.state.player.x;
     renderer.cam.y = world.state.player.y - 34;
     ui.init(world, renderer, audio);
+    if (window.NojiOffroad) {
+      window.NojiOffroad.init(world, audio, ui);
+    }
     setupMobileTouchGuards();
     setupInputs(canvas, world, renderer, ui, audio);
 
