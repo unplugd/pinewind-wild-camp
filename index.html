@@ -45,6 +45,19 @@
     </div>
   </div>
 
+  <!-- 관할 산악파출소 유치장 입감 & 반성문 작성 시네마틱 오버레이! -->
+  <div id="police-overlay" class="hidden">
+    <div class="icu-card police-card">
+      <div class="police-header-badge">🚔 112 현행범 연행 · 강원 산악파출소 보호실</div>
+      <div class="icu-canvas-frame police-frame">
+        <canvas id="police-canvas" width="480" height="270"></canvas>
+      </div>
+      <h2 id="police-charge-title">혐의명: 특수협박 및 폭행 현행범 (민폐 캠퍼에게 도끼 휘두름)</h2>
+      <p id="police-charge-desc">담당 형사 훈계: "아무리 민폐족이 얄미워도 사람한테 그란포스 도끼를 휘두르시면 어떡합니까!! 반성문 3장 쓰세요!"</p>
+      <button id="btn-police-release" class="btn-primary-large">📝 반성문 제출 &amp; 벌금 납부 후 다음 날 아침 훈방 복귀하기</button>
+    </div>
+  </div>
+
   <!-- 자작나무 숲 노지 스몰웨딩 결혼 이벤트 오버레이 (호감도 100% 달성 시!) -->
   <div id="wedding-overlay" class="hidden">
     <div class="icu-card wedding-card">
@@ -159,6 +172,16 @@
   <div id="threat-banner" class="hidden">
     <span id="threat-banner-text">🐗 야간 돌발 미션!</span>
     <button id="btn-threat-action" class="btn-small btn-warm">🪓 도끼 휘두르기</button>
+  </div>
+
+  <!-- 알박기 텐트 & 민폐족 출현 / 112 경찰 출동 실시간 대응 배너! -->
+  <div id="nuisance-banner" class="hidden">
+    <span id="nuisance-banner-text">💢 민폐족 출현!</span>
+    <div class="nuisance-btn-group">
+      <button id="btn-nuisance-scold" class="btn-small btn-warm" type="button">😤 혼내주기</button>
+      <button id="btn-nuisance-burn" class="btn-small btn-danger" type="button">🔥 불지르기 [B]</button>
+      <button id="btn-nuisance-police" class="btn-small" type="button">🚓 112 신고</button>
+    </div>
   </div>
 
   <!-- 실시간 ASMR 믹서 패널 -->

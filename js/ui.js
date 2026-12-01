@@ -21,6 +21,7 @@
       this.toastTimer = null;
       this.starAnimFrame = null;
       this.icuAnimFrame = null;
+      this.policeAnimFrame = null;
       this.weddingAnimFrame = null;
       this.vistaAnimFrame = null;
       this.interiorAnimFrame = null;
@@ -44,6 +45,8 @@
         }
       };
       world.onICU = (cause) => this.openICUScene(cause);
+      world.onPoliceStation = (cause) => this.openPoliceStationScene(cause);
+      world.onOpenNuisance = () => this.openModal('nuisance');
       world.onWedding = () => this.openWeddingScene();
       world.onOpenVista = () => this.openVistaScene();
       world.onOpenInterior = () => this.openInteriorScene();
@@ -109,6 +112,52 @@
         this.audio.init();
         this.closeICUScene();
         this.world.dischargeFromICU();
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-police-release')?.addEventListener('click', () => {
+        this.audio.init();
+        this.closePoliceStationScene();
+        this.world.releaseFromPoliceStation();
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-nuisance-scold')?.addEventListener('click', () => {
+        this.audio.init();
+        const ev = this.world.nuisanceEvent;
+        if (!ev || !ev.active) return;
+        const p = this.world.state.player;
+        const tgt = ev.campers[0] || ev;
+        if (this.world.isNearNuisance(p.x, p.y, 175)) {
+          this.world.scoldNuisance();
+        } else {
+          this.world.movePlayerTo(tgt.x - 42, tgt.y + 12, () => {
+            this.world.scoldNuisance();
+            this.updateHUD();
+          });
+        }
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-nuisance-burn')?.addEventListener('click', () => {
+        this.audio.init();
+        const ev = this.world.nuisanceEvent;
+        if (!ev || !ev.active) return;
+        const p = this.world.state.player;
+        if (Math.hypot(p.x - ev.x, p.y - ev.y) < 185) {
+          this.world.burnNuisanceTent();
+        } else {
+          this.world.movePlayerTo(ev.x - 44, ev.y + 16, () => {
+            this.world.burnNuisanceTent();
+            this.updateHUD();
+          });
+        }
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-nuisance-police')?.addEventListener('click', () => {
+        this.audio.init();
+        this.world.reportNuisanceToPolice();
         this.updateHUD();
       });
 
@@ -314,6 +363,62 @@
         this.icuAnimFrame = null;
       }
       document.getElementById('icu-overlay')?.classList.add('hidden');
+    }
+
+    // ========================================================================
+    // 시네마틱 1-B: 관할 산악파출소 보호실(유치장) 입감 & 반성문 작성 씬!
+    // ========================================================================
+    openPoliceStationScene(cause) {
+      this.closeModal();
+      const overlay = document.getElementById('police-overlay');
+      const canvas = document.getElementById('police-canvas');
+      const titleEl = document.getElementById('police-charge-title');
+      const descEl = document.getElementById('police-charge-desc');
+      if (!overlay || !canvas) return;
+
+      overlay.classList.remove('hidden');
+
+      if (cause === 'arson_caught') {
+        if (titleEl) titleEl.textContent = '혐의명: 재물손괴 및 산림인접 화기 오남용 현행범 (민폐족 텐트 방화)';
+        if (descEl) {
+          descEl.textContent = '담당 형사 훈계: "아무리 옆 텐트가 뽕짝 틀고 알박기했다고 사람 있는 남의 텐트에 파이어스틸로 불을 지르시면 철창 신세 집니다!! 다음부턴 112에 신고하세요!"';
+        }
+      } else if (cause === 'axe_npc') {
+        if (titleEl) titleEl.textContent = '혐의명: 과실 폭행 및 특수협박 오인 신고 (이웃 캠퍼 옆 실수로 도끼질)';
+        if (descEl) {
+          descEl.textContent = '담당 형사 훈계: "선생님, 장작 패시다가 옆 텐트 캠퍼분 코앞에서 도끼를 휘두르셔서 기절초풍하셨잖아요!! 도끼질 전엔 항상 좌우 안전거리를 확인하세요!"';
+        }
+      } else {
+        if (titleEl) titleEl.textContent = '혐의명: 특수폭행 및 특수협박 현행범 (민폐 캠퍼에게 도끼 휘두름)';
+        if (descEl) {
+          descEl.textContent = '담당 형사 훈계: "선생님, 시비 거는 진상 캠퍼가 얄미운 건 백번 이해합니다만 사람한테 오노 케즈루 도끼를 휘두르시면 어떡합니까!! 합의금이랑 반성문 3장 꽉 채워 쓰세요!"';
+        }
+      }
+
+      const start = performance.now();
+      let lastSiren = 0;
+
+      const renderLoop = (now) => {
+        if (!this.world.policeStationState.active) return;
+        const elapsed = (now - start) / 1000;
+        if (window.NojiSprites) window.NojiSprites.drawPoliceStationScene(canvas, cause, elapsed);
+        if (elapsed - lastSiren >= 3.2) {
+          lastSiren = elapsed;
+          this.audio.playSfx('whistle');
+        }
+        this.policeAnimFrame = requestAnimationFrame(renderLoop);
+      };
+
+      this.audio.playSfx('siren');
+      this.policeAnimFrame = requestAnimationFrame(renderLoop);
+    }
+
+    closePoliceStationScene() {
+      if (this.policeAnimFrame) {
+        cancelAnimationFrame(this.policeAnimFrame);
+        this.policeAnimFrame = null;
+      }
+      document.getElementById('police-overlay')?.classList.add('hidden');
     }
 
     // ========================================================================
@@ -591,6 +696,47 @@
         }
       }
 
+      const nuisBanner = document.getElementById('nuisance-banner');
+      const nuisText = document.getElementById('nuisance-banner-text');
+      const nuisBtnGroup = nuisBanner?.querySelector('.nuisance-btn-group');
+      const nuisScoldBtn = document.getElementById('btn-nuisance-scold');
+      const nuisBurnBtn = document.getElementById('btn-nuisance-burn');
+      if (nuisBanner && nuisText) {
+        const nev = this.world.nuisanceEvent;
+        const pol = this.world.policeEvent;
+        if (pol && pol.active && !(this.world.threat && this.world.threat.active)) {
+          nuisBanner.classList.remove('hidden');
+          nuisBanner.classList.add('police-alert');
+          nuisBtnGroup?.classList.add('hidden');
+          if (pol.reason === 'arson_investigate') {
+            nuisText.textContent = p.inJeep
+              ? `🚓 [112 순찰차 현장 수사 중!] [${vehShort}] 안에 숨어 용의선상에서 벗어났습니다!`
+              : `🚓 [112 순찰차 접근 중!!] 방화 현장에서 즉시 멀리 도망치거나 차량(${vehShort}) 안으로 숨으세요!!`;
+          } else if (pol.reason === 'axe_arrest') {
+            nuisText.textContent = '🚔 [112 긴급체포 출동!!] 도끼 폭행·협박 신고로 경찰관이 체포하러 달려오고 있습니다!!';
+          } else {
+            nuisText.textContent = '🚓 [112 산악순찰대 출동 중!] 잠시 후 경찰관이 도착해 민폐 캠퍼들을 단속합니다...';
+          }
+        } else if (nev && nev.active && !(this.world.threat && this.world.threat.active)) {
+          nuisBanner.classList.remove('hidden');
+          nuisBanner.classList.remove('police-alert');
+          if (nev.burning) {
+            nuisBtnGroup?.classList.add('hidden');
+            nuisText.textContent = nev.mode === 'albakgi'
+              ? '🔥 흉물스러운 [알박기 유령 텐트]가 활활 불타 사라지고 있습니다!! (속 시원함 MAX!!)'
+              : '🔥 민폐족 텐트가 불타오릅니다!! 112 순찰차 도착 전에 현장에서 멀리 도망치세요!!';
+          } else {
+            nuisBtnGroup?.classList.remove('hidden');
+            const prof = window.NojiData.NUISANCE_PROFILES[nev.mode] || window.NojiData.NUISANCE_PROFILES.loud;
+            nuisText.textContent = `${prof.badge} ${prof.title}`;
+            if (nuisScoldBtn) nuisScoldBtn.textContent = nev.mode === 'albakgi' ? '🧹 합법 철거' : '😤 혼내주기';
+            if (nuisBurnBtn) nuisBurnBtn.textContent = '🔥 불지르기 [B]';
+          }
+        } else {
+          nuisBanner.classList.add('hidden');
+        }
+      }
+
       this._updateContextPrompt();
     }
 
@@ -613,6 +759,10 @@
         label = w.threat.type === 'bear' ? `⚠️ 곰은 도끼 불가! ${vehShort}로 뛰세요!` : '🪓 도끼로 멧돼지 공격! [Space]';
       } else if (w.fishing.active) {
         label = w.fishing.phase === 'bite' ? '🎯 황금 구간 맞춰 챔질!! [Space]' : '🎣 낚싯대 거두기 [Space]';
+      } else if (w.nuisanceEvent && w.nuisanceEvent.active && !w.nuisanceEvent.burning && w.isNearNuisance(p.x, p.y, 145)) {
+        label = w.nuisanceEvent.mode === 'albakgi'
+          ? '🔥 불법 알박기 텐트 불태우기·철거 [Space]'
+          : '😤 민폐족 혼내주기·불지르기 [Space]';
       } else if (w.ufoEvent && w.ufoEvent.active && Math.hypot(p.x - w.ufoEvent.alienX, p.y - w.ufoEvent.alienY) < 130) {
         label = '👽 불시착 외계인 캠퍼 도와주기 [Space]';
       } else if (w.spiritEvent && w.spiritEvent.active && d(p, w.spiritEvent) < 135) {
@@ -753,6 +903,10 @@
         case 'npc':
           titleEl.textContent = '🏕️ 이웃 노지 캠퍼와의 만남';
           this._renderNPCModal(bodyEl);
+          break;
+        case 'nuisance':
+          titleEl.textContent = '💢 불법 알박기 & 민폐 캠퍼 참교육 대응';
+          this._renderNuisanceModal(bodyEl);
           break;
         case 'settings':
           titleEl.textContent = '⚙️ 캠핑 설정 · 출시 밸런스 QA 체험 · 세이브';
@@ -2465,13 +2619,96 @@
       });
     }
 
+    _renderNuisanceModal(el) {
+      const ev = this.world.nuisanceEvent;
+      if (!ev || !ev.active) {
+        el.innerHTML = '<p class="empty-hint">현재 주변의 민폐족 및 알박기 텐트가 모두 정리되었습니다! ✨</p>';
+        return;
+      }
+      const prof = window.NojiData.NUISANCE_PROFILES[ev.mode] || window.NojiData.NUISANCE_PROFILES.loud;
+      const isAlbakgi = ev.mode === 'albakgi';
+      const quote = isAlbakgi
+        ? '“[삐뚤어진 경고 팻말] 내 자리임!! 건들면 끝까지 추적해서 고소함!! (6개월째 방치되어 곰팡이와 쓰레기가 가득하다...)”'
+        : (ev.campers[0]?.speech || prof.lines?.[0] || '“어이 거기! 뭐 불만 있어?!”');
+
+      el.innerHTML = `
+        <div class="npc-dialog-card" style="border-color:rgba(255,107,107,0.45);">
+          <div class="npc-avatar">${isAlbakgi ? '⛺' : (ev.mode === 'brawl' ? '💥' : '💢')}</div>
+          <div class="npc-speech-wrap">
+            <div class="npc-name-row">
+              <strong>${escHtml(prof.title)}</strong>
+              <span class="badge-qty" style="background:rgba(255,82,82,0.22);color:#ffc9c9;">평온도 하락 중!</span>
+            </div>
+            <p class="card-desc" style="margin-bottom:8px;">${escHtml(prof.desc)}</p>
+            <p class="npc-bubble">${escHtml(quote)}</p>
+          </div>
+        </div>
+
+        <div class="action-grid" style="margin-top:14px;">
+          <button class="btn-action-card" id="btn-modal-scold" style="border-color:#ffd43b;">
+            <strong>${isAlbakgi ? '🧹 군청 단속반 좌표 전송 & 합법 철거 (+140G · 친화도 +10)' : '😤 단호하게 혼내주기 / 팩폭 참교육! (+180G · 평온 회복)'}</strong>
+            <span>${isAlbakgi ? '쇠사슬과 벽돌을 수거해 깨끗한 원래의 자연 강변으로 되돌립니다.' : '산림보호법과 고광량 서치라이트 기선제압으로 당장 짐 싸서 쫓아냅니다!'}</span>
+          </button>
+
+          <button class="btn-action-card" id="btn-modal-burn" style="border-color:#ff6b6b;background:rgba(224,49,49,0.16);">
+            <strong>🔥 파이어스틸로 텐트에 불질러 태워버리기!! [단축키 B]</strong>
+            <span>${isAlbakgi
+              ? '아무도 없는 유령 알박기 텐트를 화끈하게 전소시킵니다! (통쾌함 MAX · 평온 100% · 비상금 +150G)'
+              : '⚠️ 통쾌하게 불태울 수 있지만 민폐족이 112에 신고합니다! 순찰차 도착 전에 멀리 도주해야 유치장을 피합니다!'}</span>
+          </button>
+
+          ${!isAlbakgi ? `
+            <button class="btn-action-card" id="btn-modal-police" style="border-color:#74c0fc;">
+              <strong>🚓 112 산악순찰대 경찰 신고하기 (+160G · 친화도 +10)</strong>
+              <span>순찰차와 경찰관을 출동시켜 과태료 부과 및 합법 강제 퇴거 조치를 진행합니다.</span>
+            </button>
+
+            <button class="btn-action-card" id="btn-modal-axe" style="border-color:#868e96;opacity:0.9;">
+              <strong>🪓 도끼 휘둘러 무력 행사하기 [단축키 X] (⚠️ 파출소 연행 주의!)</strong>
+              <span>사람에게 도끼를 휘두르면 특수협박 현행범으로 체포되어 산악파출소 유치장에 입감됩니다!</span>
+            </button>
+          ` : ''}
+        </div>
+      `;
+
+      el.querySelector('#btn-modal-scold')?.addEventListener('click', () => {
+        const res = this.world.scoldNuisance();
+        if (res === 'cleared') this.closeModal();
+        else this.renderModalContent();
+        this.updateHUD();
+      });
+
+      el.querySelector('#btn-modal-burn')?.addEventListener('click', () => {
+        this.closeModal();
+        this.world.burnNuisanceTent();
+        this.updateHUD();
+      });
+
+      el.querySelector('#btn-modal-police')?.addEventListener('click', () => {
+        this.closeModal();
+        this.world.reportNuisanceToPolice();
+        this.updateHUD();
+      });
+
+      el.querySelector('#btn-modal-axe')?.addEventListener('click', () => {
+        this.closeModal();
+        const c = ev.campers[0];
+        if (c) {
+          this.world.state.player.x = c.x - 36;
+          this.world.state.player.y = c.y + 4;
+        }
+        this.world.swingAxe();
+        this.updateHUD();
+      });
+    }
+
     _renderSettingsModal(el) {
       el.innerHTML = `
         <div class="section-box">
           <h4>🎮 상용화 에디션 핵심 가이드</h4>
           <ul class="guide-list">
-            <li><strong>모바일 터치</strong>: <strong>왼쪽 절반 화면</strong> 엄지 터치 위치가 다이나믹 조이스틱 원점! <strong>오른쪽 절반 화면</strong> 어디든 터치하면 액션!</li>
-            <li><strong>경제 & 개라지 추첨</strong>: 단순 방치 대신 <code>📋 의뢰·정산 [4]</code>과 물고기·미식 요리 납품으로 골드(🪙)와 보석(💎)을 모아 일본·글로벌 매니악 기어와 추첨 드랍에 도전하세요!</li>
+            <li><strong>모바일 터치 & 방향 회전</strong>: 왼쪽 화면 = 다이나믹 조이스틱, 오른쪽 화면 = 액션! 기구 배치/근접 시 <code>[R]</code> 또는 버튼으로 <strong>상·하·좌·우 4방향 회전</strong> 가능!</li>
+            <li><strong>알박기·민폐족 참교육 & 불지르기</strong>: 방치된 알박기 텐트나 소음·시비·패싸움 민폐족에게 다가가 <strong>혼내주기 / 🔥불지르기<code>[B]</code> / 🚓112 신고</strong> 가능! (단, 사람 옆에서 <code>[X]</code> 도끼를 휘두르면 <strong>🚔파출소 유치장</strong>에 갑니다!)</li>
             <li><strong>엔드컨텐츠 & 5막 로맨스</strong>: <strong>유니모그 U5023 모터홈</strong> 실내 원목 차박 뷰와 한서연과의 <strong>5막 드라마틱 스토리·수제 반지함 프러포즈</strong>를 경험해보세요!</li>
           </ul>
         </div>
@@ -2480,6 +2717,10 @@
           <h4>🧪 출시 밸런스 QA & 하이라이트 컨텐츠 즉시 체험</h4>
           <div class="settings-btn-row">
             <button class="btn-small btn-warm" id="btn-qa-fund">🪙 QA 테스트 자금 보급 (+10,000G · +1,000💎)</button>
+            <button class="btn-small btn-danger" id="btn-test-albakgi">⛺ 불법 알박기 텐트 소환 (🔥불지르기 체험)</button>
+            <button class="btn-small btn-danger" id="btn-test-heckle">💢 시비 민폐족 소환 (혼내주기·도끼 주의)</button>
+            <button class="btn-small btn-danger" id="btn-test-brawl">💥 민폐족끼리 패싸움 & 경찰 출동 체험</button>
+            <button class="btn-small" id="btn-test-police-jail">🚔 산악파출소 유치장 입감 씬 체험</button>
             <button class="btn-small btn-warm" id="btn-test-unimog">🚛 유니모그 모터홈 & 실내 차박 체험</button>
             <button class="btn-small btn-warm" id="btn-test-vista">🏞️ 절경 전망대 즉시 감상</button>
             <button class="btn-small btn-warm" id="btn-test-rtx">🖥️ RTX 5090 발견 체험</button>
@@ -2517,6 +2758,44 @@
         this.world.save();
         this.showToast('🧪 QA 테스트 보급 완료! (+10,000G · +1,000💎 · 자작나무 원목 +2)');
         this.renderModalContent();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-albakgi')?.addEventListener('click', () => {
+        this.closeModal();
+        const ev = this.world.spawnNuisanceEvent('albakgi');
+        if (ev) {
+          ev.x = this.world.state.player.x + 125;
+          ev.y = this.world.state.player.y - 12;
+        }
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-heckle')?.addEventListener('click', () => {
+        this.closeModal();
+        const ev = this.world.spawnNuisanceEvent('heckle');
+        if (ev) {
+          ev.x = this.world.state.player.x + 175;
+          ev.y = this.world.state.player.y - 18;
+          if (ev.campers[0]) {
+            ev.campers[0].x = this.world.state.player.x + 86;
+            ev.campers[0].y = this.world.state.player.y + 8;
+          }
+        }
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-brawl')?.addEventListener('click', () => {
+        this.closeModal();
+        const ev = this.world.spawnNuisanceEvent('brawl');
+        if (ev) {
+          ev.x = this.world.state.player.x + 145;
+          ev.y = this.world.state.player.y - 10;
+          if (ev.campers[0]) { ev.campers[0].x = ev.x - 24; ev.campers[0].y = ev.y + 22; }
+          if (ev.campers[1]) { ev.campers[1].x = ev.x + 24; ev.campers[1].y = ev.y + 22; }
+        }
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-police-jail')?.addEventListener('click', () => {
+        this.closeModal();
+        this.world.triggerPoliceBooking('axe_nuisance');
         this.updateHUD();
       });
       el.querySelector('#btn-test-unimog')?.addEventListener('click', () => {

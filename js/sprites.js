@@ -3346,6 +3346,430 @@
         px(ctx, 96, 78, 5, 7, '#362117', 2);
       }
     }
+
+    // ========================================================================
+    // 10. 알박기 유령 텐트 · 민폐족(소음·시비·패싸움) · 텐트 방화 화염 · 112 경찰 & 유치장 씬!
+    // ========================================================================
+    drawNuisanceCamp(ctx, world, time) {
+      const ev = world.nuisanceEvent;
+      if (!ev || !ev.active) return;
+
+      ctx.save();
+      ctx.translate(Math.round(ev.x), Math.round(ev.y));
+      ctx.imageSmoothingEnabled = false;
+
+      const burnProg = ev.burning ? Math.min(1, (ev.burnTimer || 0) / 5.2) : 0;
+      const collapseY = Math.round(burnProg * 28);
+
+      drawIsoCastShadow(ctx, 72, 26, 28);
+
+      if (ev.burnedToAsh) {
+        // 전소된 검은 잿더미 & 부러진 폴대 잔해
+        ctx.fillStyle = 'rgba(18, 18, 18, 0.85)';
+        ctx.beginPath();
+        ctx.ellipse(0, 4, 58, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        px(ctx, -28, -4, 56, 6, '#212529');
+        px(ctx, -14, -8, 28, 4, '#495057');
+        px(ctx, -8, -2, 16, 3, '#ff4500');
+      } else if (ev.mode === 'albakgi') {
+        // --- 6개월 방치된 흉물 블루/그레이 폐타프 알박기 유령 텐트 + 벽돌·쓰레기·경고 팻말! ---
+        const cLeft = ev.burning ? '#2b2520' : '#264973';
+        const cRight = ev.burning ? '#1a1614' : '#18304d';
+        const cTarp = ev.burning ? '#382c24' : '#5c6770';
+
+        ctx.fillStyle = cLeft;
+        ctx.beginPath();
+        ctx.moveTo(-4, -58 + collapseY);
+        ctx.lineTo(-68, 4);
+        ctx.lineTo(-8, 14);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = cRight;
+        ctx.beginPath();
+        ctx.moveTo(-4, -58 + collapseY);
+        ctx.lineTo(-8, 14);
+        ctx.lineTo(66, 2);
+        ctx.closePath();
+        ctx.fill();
+
+        // 덕지덕지 덮어놓은 찢어진 방수포 조각
+        ctx.fillStyle = cTarp;
+        ctx.beginPath();
+        ctx.moveTo(-18, -44 + collapseY);
+        ctx.lineTo(28, -32 + collapseY);
+        ctx.lineTo(38, -8 + collapseY * 0.5);
+        ctx.lineTo(-28, -14 + collapseY * 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // 시멘트 벽돌(블록) 알박기 추 & 검정 쓰레기봉투 & 삐뚤어진 '내 자리임' 팻말!
+        px(ctx, -46, 2, 10, 6, '#868e96');
+        px(ctx, 36, 1, 10, 6, '#6c757d');
+        px(ctx, 22, 6, 9, 8, '#181a1d');
+        px(ctx, -32, -16, 2, 22, '#5c3c20');
+        px(ctx, -40, -24, 18, 9, '#d9c5a0');
+        px(ctx, -38, -21, 14, 2, '#c92a2a');
+      } else {
+        // --- 눈 아픈 형광 마젠타·라임 민폐족 텐트 + 블루투스 파티 스피커 & 맥주캔 난장판! ---
+        const drawGarishTent = (ox, oy, mainL, mainR) => {
+          ctx.fillStyle = ev.burning ? '#2e211b' : mainL;
+          ctx.beginPath();
+          ctx.moveTo(ox, oy - 54 + collapseY);
+          ctx.lineTo(ox - 54, oy + 4);
+          ctx.lineTo(ox, oy + 14);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = ev.burning ? '#1a1310' : mainR;
+          ctx.beginPath();
+          ctx.moveTo(ox, oy - 54 + collapseY);
+          ctx.lineTo(ox, oy + 14);
+          ctx.lineTo(ox + 54, oy + 4);
+          ctx.closePath();
+          ctx.fill();
+
+          // 형광 라인
+          ctx.strokeStyle = ev.burning ? '#ff6b1a' : '#a9e34b';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(ox - 52, oy + 3);
+          ctx.lineTo(ox, oy - 53 + collapseY);
+          ctx.lineTo(ox + 52, oy + 3);
+          ctx.stroke();
+        };
+
+        if (ev.mode === 'brawl') {
+          drawGarishTent(-38, -6, '#ae3ec9', '#702482');
+          drawGarishTent(38, -4, '#d9480f', '#8c2d09');
+        } else {
+          drawGarishTent(0, -4, '#c2255c', '#7a1538');
+        }
+
+        // 번쩍이는 네온 RGB 블루투스 대형 스피커 & 널브러진 빈 캔들!
+        const rgb = Math.floor(time * 8) % 2 === 0 ? '#ff007f' : '#00f5d4';
+        px(ctx, 16, 4, 9, 13, '#181a1d');
+        px(ctx, 18, 6, 5, 4, rgb);
+        px(ctx, 18, 11, 5, 4, rgb);
+        // 널브러진 빈 캔
+        px(ctx, -18, 12, 3, 4, '#ffd43b');
+        px(ctx, 6, 15, 4, 3, '#ced4da');
+        px(ctx, 29, 12, 3, 4, '#51cf66');
+
+        if (!ev.burning && ev.mode === 'loud' && !window.NojiRenderer.zenMode) {
+          const beat = Math.sin(time * 14) * 3;
+          ctx.font = 'bold 14px sans-serif';
+          ctx.fillStyle = '#ffec99';
+          ctx.fillText('🎶', 26, -8 + beat);
+          ctx.fillText('🔊', 42, -16 - beat);
+        }
+      }
+
+      // 🔥 텐트 불지르기 화염 폭풍 렌더링!!
+      if (ev.burning && !ev.burnedToAsh) {
+        this._drawPixelFlame(ctx, -22, 4, 1.45, 'warm', time * 1.3);
+        this._drawPixelFlame(ctx, 20, 2, 1.50, 'gold', time * 1.1 + 1);
+        this._drawPixelFlame(ctx, 0, -14 + collapseY * 0.5, 1.85, 'warm', time * 1.4 + 2);
+        this._drawPixelFlame(ctx, -10, -28 + collapseY, 1.35, 'warm', time + 3);
+        this._drawPixelFlame(ctx, 12, -24 + collapseY, 1.30, 'gold', time + 4);
+      }
+
+      if (!window.NojiRenderer.zenMode) {
+        const prof = window.NojiData.NUISANCE_PROFILES[ev.mode] || window.NojiData.NUISANCE_PROFILES.loud;
+        ctx.font = 'bold 12px "Pretendard", sans-serif';
+        ctx.fillStyle = ev.burning ? '#ff922b' : '#ffa8a8';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          ev.burning ? '🔥 불타오르는 중!!' : `${prof.badge} · [클릭/Space 참교육 · B 불지르기]`,
+          0,
+          -96
+        );
+      }
+
+      ctx.restore();
+
+      // --- 민폐족 캠퍼 캐릭터들 렌더링 (8방향 다각도 + 패싸움 먼지구름 + 말풍선!) ---
+      if (ev.mode === 'brawl' && !ev.burning && ev.campers.length >= 2) {
+        const mx = (ev.campers[0].x + ev.campers[1].x) * 0.5;
+        const my = (ev.campers[0].y + ev.campers[1].y) * 0.5 - 32;
+        ctx.save();
+        ctx.translate(Math.round(mx), Math.round(my));
+        const puffR = 16 + Math.sin(time * 18) * 5;
+        ctx.fillStyle = 'rgba(225, 218, 205, 0.65)';
+        ctx.beginPath();
+        ctx.arc(-8, 0, puffR, 0, Math.PI * 2);
+        ctx.arc(9, -4, puffR * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = '18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(Math.floor(time * 8) % 2 === 0 ? '💥' : '💢', 0, -8);
+        ctx.restore();
+      }
+
+      (ev.campers || []).forEach((c) => {
+        const isMove = Math.hypot(c.vx || 0, c.vy || 0) > 4 || c.state === 'brawl' || c.state === 'panic';
+        const stride = isMove ? Math.sin(time * (c.state === 'panic' ? 18 : 11)) : 0;
+        const oy = isMove ? -Math.round(Math.abs(stride) * 1.8) : 0;
+        const { view, flipX } = this._resolveDir8(c.dir, c.facing || 1);
+
+        ctx.save();
+        ctx.translate(Math.round(c.x), Math.round(c.y));
+        ctx.imageSmoothingEnabled = false;
+        drawIsoCastShadow(ctx, 13, 5.5, 20);
+
+        ctx.save();
+        ctx.scale(flipX, 1);
+        const lx = stride * 4.5;
+        // 슬리퍼 & 트레이닝 바지
+        px(ctx, -4 + lx * 0.6, -22 + oy, 4, 18, c.pants);
+        px(ctx, 1 - lx * 0.6, -22 + oy, 4, 18, c.pants);
+        px(ctx, -4 + lx * 0.6, -3 + oy, 6, 3, '#f8f9fa'); // 삼선 슬리퍼!
+        px(ctx, 1 - lx * 0.6, -3 + oy, 6, 3, '#f8f9fa');
+        // 화려한 형광/원색 민폐 점퍼
+        px(ctx, -6, -42 + oy, 12, 20, '#181a1d');
+        px(ctx, -5, -41 + oy, 10, 18, c.coat);
+        if (view === 'S') {
+          px(ctx, -2, -40 + oy, 4, 8, '#ffd43b'); // 금목걸이 디테일!
+        }
+        // 당황(panic) 시 두 팔 만세 허우적거림!
+        if (c.state === 'panic') {
+          const wave = Math.round(Math.sin(time * 22) * 2);
+          px(ctx, -8, -52 + oy + wave, 3, 12, c.coat);
+          px(ctx, 5, -52 + oy - wave, 3, 12, c.coat);
+        } else {
+          px(ctx, 2 + stride * 3, -39 + oy, 4, 12, c.coat);
+        }
+        // 머리 & 뒤로 돌려쓴 삐딱한 캡모자
+        if (view === 'N' || view === 'NE') {
+          px(ctx, -4, -51 + oy, 8, 9, '#212529');
+        } else {
+          px(ctx, -3, -50 + oy, 7, 8, '#d9a482');
+          px(ctx, 1, -48 + oy, 2, 2, '#141618');
+          if (view === 'S') px(ctx, -2, -48 + oy, 2, 2, '#141618');
+        }
+        px(ctx, -5, -53 + oy, 10, 3, '#212529');
+        px(ctx, -7, -51 + oy, 4, 2, '#fcc419'); // 뒤로 쓴 모자 챙!
+        ctx.restore();
+
+        if (!window.NojiRenderer.zenMode) {
+          ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#ffc9c9';
+          ctx.fillText(`💢 ${c.name}`, 0, -86);
+
+          if (c.speech && (c.speechTimer > 0 || ev.burning)) {
+            ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+            const tw = Math.min(240, c.speech.length * 11 + 18);
+            ctx.fillStyle = 'rgba(15, 18, 22, 0.86)';
+            ctx.beginPath();
+            ctx.roundRect(-tw / 2, -114, tw, 22, 8);
+            ctx.fill();
+            ctx.strokeStyle = ev.burning ? '#ff6b6b' : '#fcc419';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.fillStyle = '#fff9db';
+            ctx.fillText(c.speech, 0, -99);
+          }
+        }
+        ctx.restore();
+      });
+    }
+
+    drawPoliceEvent(ctx, world, time) {
+      const pol = world.policeEvent;
+      if (!pol || !pol.active) return;
+
+      const redPhase = Math.floor(time * 10) % 2 === 0;
+
+      // 1) 대한민국 112 산악순찰차 (아이소메트릭 화이트·네이비·옐로우 폴리스 SUV + 적청 경광등!)
+      ctx.save();
+      ctx.translate(Math.round(pol.carX), Math.round(pol.carY));
+      ctx.imageSmoothingEnabled = false;
+      drawIsoCastShadow(ctx, 68, 24, 24);
+
+      ctx.save();
+      ctx.scale(pol.carX >= pol.targetX ? -1 : 1, 1);
+      // 차체 하부 네이비 & 상부 화이트 투톤
+      px(ctx, -34, -18, 68, 12, '#182b49');
+      px(ctx, -32, -28, 62, 11, '#f8f9fa');
+      px(ctx, -32, -19, 62, 3, '#fcc419'); // 경찰 노란 시인성 띠!
+      px(ctx, -20, -40, 38, 13, '#f1f3f5');
+      px(ctx, -16, -38, 13, 9, '#1e293b');
+      px(ctx, 0, -38, 14, 9, '#1e293b');
+      // 루프 적·청 경광등 바!!
+      px(ctx, -7, -45, 7, 4, redPhase ? '#ff2b2b' : '#661111');
+      px(ctx, 0, -45, 7, 4, redPhase ? '#112a66' : '#2b7bff');
+      // 타이어
+      px(ctx, -24, -9, 12, 10, '#141618');
+      px(ctx, 14, -9, 12, 10, '#141618');
+      px(ctx, -21, -6, 6, 4, '#adb5bd');
+      px(ctx, 17, -6, 6, 4, '#adb5bd');
+      ctx.restore();
+
+      if (!window.NojiRenderer.zenMode) {
+        ctx.font = 'bold 12px "Pretendard", sans-serif';
+        ctx.fillStyle = redPhase ? '#ff8787' : '#74c0fc';
+        ctx.textAlign = 'center';
+        ctx.fillText('🚓 112 산악순찰대 출동!!', 0, -76);
+      }
+      ctx.restore();
+
+      // 2) 출동한 제복 경찰관 (형광 조끼 + 정모 + 붉은 신호 경광봉!)
+      const stride = pol.phase === 'arriving' ? Math.sin(time * 15) : 0;
+      const oy = -Math.round(Math.abs(stride) * 1.6);
+      const { view, flipX } = this._resolveDir8(pol.dir, pol.facing || 1);
+
+      ctx.save();
+      ctx.translate(Math.round(pol.officerX), Math.round(pol.officerY));
+      ctx.imageSmoothingEnabled = false;
+      drawIsoCastShadow(ctx, 12, 5, 20);
+
+      ctx.save();
+      ctx.scale(flipX, 1);
+      px(ctx, -4 + stride * 4, -22 + oy, 4, 18, '#141e30');
+      px(ctx, 1 - stride * 4, -22 + oy, 4, 18, '#1b2840');
+      px(ctx, -4 + stride * 4, -4 + oy, 6, 4, '#101214');
+      px(ctx, 1 - stride * 4, -4 + oy, 6, 4, '#101214');
+      // 네이비 경찰 근무복 + 형광 옐로우 조끼
+      px(ctx, -6, -42 + oy, 12, 20, '#182842');
+      px(ctx, -5, -40 + oy, 10, 13, '#d8f527');
+      px(ctx, -5, -34 + oy, 10, 2, '#dee2e6'); // 반사 띠
+      if (view !== 'N' && view !== 'NE') {
+        px(ctx, -3, -50 + oy, 7, 8, '#deb392');
+        px(ctx, 1, -48 + oy, 2, 2, '#101214');
+      } else {
+        px(ctx, -3, -50 + oy, 7, 8, '#1c1e24');
+      }
+      // 경찰 정모 & 금장 흉장 + 붉은 신호 경광봉
+      px(ctx, -5, -54 + oy, 10, 4, '#142138');
+      px(ctx, 0, -54 + oy, 2, 2, '#ffd43b');
+      px(ctx, 5, -39 + oy, 3, 4, '#deb392');
+      px(ctx, 7, -49 + oy, 2, 11, redPhase ? '#ff3b30' : '#ff8787');
+      ctx.restore();
+
+      if (!window.NojiRenderer.zenMode) {
+        ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+        ctx.fillStyle = '#a5d8ff';
+        ctx.textAlign = 'center';
+        ctx.fillText('👮 관할 파출소 경사', 0, -88);
+      }
+      ctx.restore();
+    }
+
+    // ========================================================================
+    // 11. 관할 산악파출소 유치장 입감 & 조서 작성 시네마틱 씬 (#police-canvas 480x270)
+    // ========================================================================
+    drawPoliceStationScene(canvas, cause, time) {
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;  // 480
+      const H = canvas.height; // 270
+      ctx.imageSmoothingEnabled = false;
+
+      // 1) 파출소 실내 벽면 & 바닥 타일
+      ctx.fillStyle = '#1b222c';
+      ctx.fillRect(0, 0, W, 192);
+      ctx.fillStyle = '#252d38';
+      ctx.fillRect(0, 128, W, 64);
+      ctx.fillStyle = '#161a20';
+      ctx.fillRect(0, 192, W, 78);
+
+      // 2) 뒷벽 반투명 방범창 너머로 번갈아 깜빡이는 순찰차 적·청 경광등 불빛!
+      const redPulse = Math.sin(time * 7) > 0;
+      ctx.fillStyle = redPulse ? 'rgba(255, 55, 55, 0.35)' : 'rgba(55, 130, 255, 0.35)';
+      ctx.fillRect(268, 26, 92, 52);
+      ctx.strokeStyle = '#343f4f';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(268, 26, 92, 52);
+      for (let wx = 286; wx < 355; wx += 18) {
+        ctx.fillStyle = '#2b3442';
+        ctx.fillRect(wx, 26, 3, 52);
+      }
+
+      // 파출소 벽시계 & 준법캠핑 표어 액자
+      ctx.fillStyle = '#e9ecef';
+      ctx.beginPath(); ctx.arc(412, 48, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#212529'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(412, 48); ctx.lineTo(412 + Math.cos(time) * 10, 48 + Math.sin(time) * 10);
+      ctx.stroke();
+
+      // 3) 좌측 유치장(보호실) 내부: 나무 벤치에 풀이 죽어 앉아 있는 주인공!
+      ctx.fillStyle = '#12171f';
+      ctx.fillRect(18, 24, 196, 174);
+      // 벤치
+      ctx.fillStyle = '#4a321f';
+      ctx.fillRect(34, 156, 156, 12);
+      ctx.fillRect(44, 168, 8, 26);
+      ctx.fillRect(172, 168, 8, 26);
+
+      // 유치장 안에 고개 숙이고 앉은 주인공 (어깨 축 처진 디테일)
+      const sigh = Math.round(Math.sin(time * 2.2) * 1.5);
+      px(ctx, 48, 72 + sigh, 14, 19, '#354659', 2);
+      px(ctx, 51, 88, 5, 10, '#695a46', 2);
+      px(ctx, 57, 88, 5, 10, '#4a3f31', 2);
+      px(ctx, 50, 63 + sigh, 9, 9, '#cca082', 2);
+      px(ctx, 49, 60 + sigh, 11, 4, '#161419', 2);
+
+      // 철창 창살 (주인공 앞을 가로막는 묵직한 강철 창살!)
+      for (let bx = 22; bx <= 212; bx += 19) {
+        ctx.fillStyle = '#495057';
+        ctx.fillRect(bx, 22, 5, 178);
+        ctx.fillStyle = '#868e96';
+        ctx.fillRect(bx, 22, 2, 178);
+      }
+      ctx.fillStyle = '#343a40';
+      ctx.fillRect(18, 22, 200, 6);
+      ctx.fillRect(18, 104, 200, 5);
+      ctx.fillRect(18, 194, 200, 6);
+
+      // 4) 우측 형사 조서 데스크 & 압수품 박스(도끼·파이어스틸!) & 제복 경찰관
+      if (cause !== 'axe_npc') {
+        // 철창 밖에서 억울하다고 손가락질하는 민폐 캠퍼(혹은 그을린 진상)!
+        px(ctx, 122, 68, 11, 20, cause === 'arson_caught' ? '#343a40' : '#82c91e', 2);
+        px(ctx, 124, 59, 8, 9, '#d9a482', 2);
+        px(ctx, 123, 56, 9, 3, '#f8f9fa', 2); // 머리 붕대!
+      }
+
+      // 조서 책상 & 모니터 & [압수품] 투명 보관함
+      ctx.fillStyle = '#5c432c';
+      ctx.fillRect(256, 152, 196, 48);
+      ctx.fillStyle = '#3d2b1c';
+      ctx.fillRect(262, 162, 184, 38);
+
+      // 모니터 화면
+      ctx.fillStyle = '#212529';
+      ctx.fillRect(348, 112, 46, 34);
+      ctx.fillStyle = '#74c0fc';
+      ctx.fillRect(352, 116, 38, 26);
+      ctx.fillRect(367, 146, 8, 6);
+
+      // 책상 위 [압수품: 도끼 / 파이어스틸] 박스!
+      ctx.fillStyle = 'rgba(222, 226, 230, 0.25)';
+      ctx.fillRect(272, 130, 48, 22);
+      ctx.strokeStyle = '#adb5bd';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(272, 130, 48, 22);
+      ctx.fillStyle = '#784c28';
+      ctx.fillRect(280, 142, 26, 4); // 압수된 도끼 자루
+      ctx.fillStyle = '#dee2e6';
+      ctx.fillRect(302, 136, 9, 11); // 압수된 도끼날!
+
+      // 조서를 타이핑하는 담당 경찰관
+      px(ctx, 202, 58, 12, 18, '#182842', 2);
+      px(ctx, 203, 60, 10, 11, '#d8f527', 2);
+      px(ctx, 204, 49, 8, 9, '#deb392', 2);
+      px(ctx, 202, 45, 11, 4, '#142138', 2);
+
+      // 상단 파출소 명패
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.82)';
+      ctx.fillRect(248, 220, 214, 30);
+      ctx.font = 'bold 12.5px "Pretendard", sans-serif';
+      ctx.fillStyle = '#ffd43b';
+      ctx.textAlign = 'center';
+      ctx.fillText('📋 강원 산악파출소 · 피의자 진술조서 작성 중', 355, 240);
+    }
   }
 
   window.NojiSprites = new NojiSpriteRenderer();

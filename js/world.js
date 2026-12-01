@@ -84,10 +84,13 @@
 
       // 시네마틱 상태
       this.icuState = { active: false, cause: 'boar' };
+      this.policeStationState = { active: false, cause: 'axe_nuisance' };
       this.weddingState = { active: false };
 
-      // 간헐적 원거리 이웃 캠퍼 NPC
+      // 간헐적 원거리 이웃 캠퍼 NPC · 알박기 텐트 & 민폐족 · 112 경찰 출동 이벤트!
       this.npcVisit = null;
+      this.nuisanceEvent = null;
+      this.policeEvent = null;
 
       this.fishing = {
         active: false,
@@ -131,7 +134,8 @@
         specialEvent: 28,
         dogSniff: 20,
         guitarCooldown: 0,
-        adDroneCooldown: 0
+        adDroneCooldown: 0,
+        nuisanceSpawn: 26
       };
 
       this._remindedFlashlightTonight = false;
@@ -141,6 +145,8 @@
       this.onNotify = null;
       this.onJournal = null;
       this.onICU = null;
+      this.onPoliceStation = null;
+      this.onOpenNuisance = null;
       this.onWedding = null;
       this.onHeartEvent = null;
       this.onOpenInterior = null;
@@ -465,6 +471,8 @@
       this._ensureActiveQuests();
       this.threat = null;
       this.npcVisit = null;
+      this.nuisanceEvent = null;
+      this.policeEvent = null;
       this.ufoEvent = null;
       this.spiritEvent = null;
       this.strayDogEvent = null;
@@ -473,6 +481,7 @@
       this.interiorState.active = false;
       this.heartEventState = { active: false, chapterData: null };
       this.icuState.active = false;
+      this.policeStationState = { active: false, cause: 'axe_nuisance' };
       this.weddingState.active = false;
       this.buildSpotWorld(this.state.currentSpotId);
       this.notify('🌱 새로운 노지캠핑 여정을 시작합니다.');
@@ -557,6 +566,8 @@
       this.footprints = [];
       this.threat = null;
       this.npcVisit = null;
+      this.nuisanceEvent = null;
+      this.policeEvent = null;
       this.ufoEvent = null;
       this.spiritEvent = null;
       this.strayDogEvent = null;
@@ -1967,10 +1978,13 @@
 
     attackThreatWithAxe() {
       const p = this.state.player;
-      if (p.inJeep || this.icuState.active) return false;
+      if (p.inJeep || this.icuState.active || this.policeStationState.active) return false;
 
       this.axeSwingTimer = 0.32;
       window.NojiAudio.playSfx('chop');
+
+      // 도끼를 휘두를 때 근처에 민폐족이나 이웃 캠퍼가 서 있으면 실수로(또는 홧김에) 타격 -> 경찰 출동!
+      if (this._checkHumanHitByAxe()) return true;
 
       if (!this.threat || !this.threat.active) return false;
       const th = this.threat;
@@ -2153,7 +2167,7 @@
     // 메인 시뮬레이션 루프
     // ========================================================================
     update(dt) {
-      if (this.icuState.active || this.weddingState.active || this.vistaState.active || this.heartEventState.active) return;
+      if (this.icuState.active || this.policeStationState.active || this.weddingState.active || this.vistaState.active || this.heartEventState.active) return;
 
       const s = this.state;
       const p = s.player;
@@ -2329,6 +2343,7 @@
       this._updatePlayer(dt);
       this._updateFamilyAI(dt);
       this._updateThreat(dt);
+      this._updateNuisanceAndPolice(dt);
       this._updateFishing(dt);
       this._updateChopTask(dt);
       this._updateWildlife(dt);
@@ -2381,7 +2396,10 @@
       const comfortAura = this._calculateSiteComfort();
       const familyBonus = (s.family.companionActive ? 8 : 0) + (s.family.hasChild ? 8 : 0);
       const vinylMult = (this.interiorState.active && s.interiorModules?.vinyl_audio) ? 1.8 : 1.0;
-      const serenityTarget = clamp(58 + comfortAura * 0.45 + familyBonus + (activeFireHeat > 8 || cabinStoveBonus > 0 ? 18 : 0) - this.cleanNodes.length * 6, 30, 100);
+      const nuisancePenalty = (this.nuisanceEvent && this.nuisanceEvent.active && !this.nuisanceEvent.burning)
+        ? (this.nuisanceEvent.mode === 'albakgi' ? 12 : 26)
+        : 0;
+      const serenityTarget = clamp(58 + comfortAura * 0.45 + familyBonus + (activeFireHeat > 8 || cabinStoveBonus > 0 ? 18 : 0) - this.cleanNodes.length * 6 - nuisancePenalty, 18, 100);
       s.stats.serenity += (serenityTarget - s.stats.serenity) * dt * 0.08 * vinylMult;
 
       // 상용화 경제 개편: 가만히 서 있기만 해도 돈이 무한정 쌓이던 현상 제거! (불멍 시 평온도·경험치만 소량 회복, 골드는 의뢰·납품·탐험으로 획득!)
@@ -2642,6 +2660,14 @@
         return;
       }
 
+      // 0.8) 알박기 텐트 또는 민폐족 캠퍼 상호작용 (참교육·불지르기·112 신고!)
+      if (this.nuisanceEvent && this.nuisanceEvent.active && !this.nuisanceEvent.burning) {
+        if (this.isNearNuisance(p.x, p.y, 145)) {
+          this.interactNuisance();
+          return;
+        }
+      }
+
       // 1) 심야 UFO 불시착 & 길 잃은 외계인 캠퍼 상호작용!
       if (this.ufoEvent && this.ufoEvent.active && dist(p.x, p.y, this.ufoEvent.alienX, this.ufoEvent.alienY) < 130) {
         this.interactUFO();
@@ -2860,6 +2886,8 @@
 
     startChopTree(tree) {
       if (this.chopTask.active) return;
+      // 벌목하려고 도끼를 치켜들었을 때 바로 옆에 민폐족/캠퍼가 바짝 붙어 있으면 실수로 타격!!
+      if (this._checkHumanHitByAxe(74)) return;
       this.chopTask.active = true;
       this.chopTask.targetTree = tree;
       this.chopTask.progress = 0;
@@ -4316,6 +4344,588 @@
 
     getXpNeeded() {
       return 60 + (this.state.level - 1) * 45;
+    }
+
+    // ========================================================================
+    // 알박기 유령 텐트 · 민폐족(소음·시비·패싸움) · 불지르기(방화) · 112 경찰 출동 & 유치장!
+    // ========================================================================
+    isNearNuisance(x, y, maxDist = 145) {
+      if (!this.nuisanceEvent || !this.nuisanceEvent.active) return false;
+      if (dist(x, y, this.nuisanceEvent.x, this.nuisanceEvent.y) < maxDist) return true;
+      return (this.nuisanceEvent.campers || []).some((c) => dist(x, y, c.x, c.y) < maxDist - 15);
+    }
+
+    spawnNuisanceEvent(forcedMode) {
+      if (this.policeStationState.active || this.icuState.active || this.weddingState.active) return null;
+      const modes = ['albakgi', 'loud', 'heckle', 'brawl'];
+      const mode = forcedMode || modes[Math.floor(Math.random() * modes.length)];
+
+      let nx = CAMP_CENTER.x + 360;
+      let ny = CAMP_CENTER.y - 60;
+      for (let tries = 0; tries < 35; tries++) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = 340 + Math.random() * 190;
+        const tx = clamp(CAMP_CENTER.x + Math.cos(ang) * r, 240, this.width - 240);
+        const ty = clamp(CAMP_CENTER.y + Math.sin(ang) * r * 0.72, 220, this.height - 200);
+        if (this.getWaterFactor(tx, ty) > -0.32) continue;
+        if (dist(tx, ty, this.jeep.x, this.jeep.y) < 230) continue;
+        if (dist(tx, ty, CAMP_CENTER.x, CAMP_CENTER.y) < 250) continue;
+        nx = tx;
+        ny = ty;
+        break;
+      }
+
+      const campers = [];
+      if (mode === 'loud') {
+        campers.push({
+          id: 'nuis_1',
+          name: '뽕짝 박부장',
+          x: nx - 34,
+          y: ny + 18,
+          vx: 0,
+          vy: 0,
+          dir: 0,
+          facing: 1,
+          coat: '#82c91e',
+          pants: '#212529',
+          state: 'loud',
+          speech: '🔊 쿵짝쿵짝~!! 내 나이가 어때서~!! 🎶',
+          speechTimer: 5.5
+        });
+      } else if (mode === 'heckle') {
+        campers.push({
+          id: 'nuis_1',
+          name: '텃세 최사장',
+          x: nx - 28,
+          y: ny + 22,
+          vx: 0,
+          vy: 0,
+          dir: 0,
+          facing: -1,
+          coat: '#e03131',
+          pants: '#343a40',
+          state: 'heckle',
+          speech: '어이 거기! 내가 찜한 명당에 텐트 쳤네?! 💢',
+          speechTimer: 6.0
+        });
+      } else if (mode === 'brawl') {
+        campers.push(
+          {
+            id: 'nuis_a',
+            name: '뽕짝 박부장',
+            x: nx - 28,
+            y: ny + 24,
+            vx: 0,
+            vy: 0,
+            dir: 2,
+            facing: 1,
+            coat: '#82c91e',
+            pants: '#212529',
+            state: 'brawl',
+            speech: '야!! 내 알박기 줄에 왜 걸려 넘어져?! 💥',
+            speechTimer: 5.5
+          },
+          {
+            id: 'nuis_b',
+            name: '텃세 최사장',
+            x: nx + 28,
+            y: ny + 24,
+            vx: 0,
+            vy: 0,
+            dir: 6,
+            facing: -1,
+            coat: '#e03131',
+            pants: '#343a40',
+            state: 'brawl',
+            speech: '새벽부터 스피커 안 꺼?! 한판 붙어!! 💢',
+            speechTimer: 5.5
+          }
+        );
+      }
+
+      this.nuisanceEvent = {
+        active: true,
+        mode,
+        x: nx,
+        y: ny,
+        burning: false,
+        burnedToAsh: false,
+        burnTimer: 0,
+        arsonByPlayer: false,
+        scoldCount: 0,
+        brawlElapsed: 0,
+        chatTimer: 4.2,
+        life: 220,
+        campers
+      };
+
+      const dirLabel = nx >= CAMP_CENTER.x ? '동쪽' : '서쪽';
+      if (mode === 'albakgi') {
+        this.notify(`⛺ [${dirLabel} 불법 알박기 발견!] 수개월간 방치된 흉물 [알박기 유령 텐트]가 명당을 점령하고 있습니다! 다가가 불태우거나[B] 철거하세요!`);
+      } else if (mode === 'heckle') {
+        window.NojiAudio.playSfx('boarSnort');
+        this.notify(`💢 [민폐족 시비 발생!] ${dirLabel} 박지의 진상 캠퍼 [최사장]이 우리 사이트로 걸어와 시비를 걸기 시작합니다!!`);
+      } else if (mode === 'brawl') {
+        window.NojiAudio.playSfx('hit');
+        this.notify(`💥 [민폐족끼리 패싸움 발발!] ${dirLabel} 숲가에서 진상 캠퍼 둘이 소음·자리 문제로 멱살잡이 싸움을 벌이고 있습니다!!`);
+      } else {
+        window.NojiAudio.playSfx('radioStatic');
+        this.notify(`🔊 [소음 민폐족 출현!] ${dirLabel} 숲가에서 풀볼륨 블루투스 스피커를 틀어 평온도가 하락하고 있습니다! 혼내주거나 불태워버리세요!`);
+      }
+      return this.nuisanceEvent;
+    }
+
+    interactNuisance() {
+      if (!this.nuisanceEvent || !this.nuisanceEvent.active) return false;
+      const p = this.state.player;
+      const target = this.nuisanceEvent.campers[0] || this.nuisanceEvent;
+      p.dir = vecToDir8(target.x - p.x, target.y - p.y);
+      p.facing = target.x >= p.x ? 1 : -1;
+      if (this.onOpenNuisance) this.onOpenNuisance(this.nuisanceEvent);
+      return true;
+    }
+
+    scoldNuisance() {
+      const ev = this.nuisanceEvent;
+      if (!ev || !ev.active || ev.burning) return false;
+
+      if (ev.mode === 'albakgi') {
+        this.nuisanceEvent = null;
+        this.addGold(140);
+        this.state.harmony += 10;
+        this.state.stats.serenity = clamp(this.state.stats.serenity + 30, 0, 100);
+        this.gainMastery('lnt', 24);
+        window.NojiAudio.playSfx('discover');
+        this.addJournal('군청 단속반에 위치 좌표를 전송하고 방치된 불법 알박기 유령 텐트를 합법 철거했다.');
+        this.notify('🧹 불법 알박기 유령 텐트를 깔끔하게 철거·수거했습니다! (클린 포상금 +140G · 자연친화도 +10)');
+        return 'cleared';
+      }
+
+      ev.scoldCount = (ev.scoldCount || 0) + 1;
+      // 첫 참교육 시 30% 확률로 적반하장 반발 -> 한 번 더 혼내주거나 불지르기/112 신고 유도!
+      if (ev.scoldCount === 1 && ev.mode !== 'brawl' && Math.random() < 0.30) {
+        const c0 = ev.campers[0];
+        if (c0) {
+          c0.state = 'heckle';
+          c0.speech = '뭐야?! 네가 이 노지 주인이야?! 시비 걸지 마!! 💢';
+          c0.speechTimer = 6.5;
+        }
+        window.NojiAudio.playSfx('hit');
+        this.spawnFloatingText(ev.x, ev.y - 72, '💢 적반하장!! 말을 안 듣습니다!', '#ff6b6b');
+        this.notify('💢 민폐 캠퍼가 적반하장으로 맞섭니다! 한 번 더 강하게 참교육하거나, 112 신고 / 🔥텐트 불지르기로 응징하세요!');
+        return 'resisted';
+      }
+
+      // 통쾌한 팩폭 & 고광량 서치라이트 참교육 성공!
+      const rewardGold = ev.mode === 'brawl' ? 220 : 180;
+      this.addGold(rewardGold);
+      this.state.harmony += 8;
+      this.state.stats.serenity = clamp(this.state.stats.serenity + 38, 0, 100);
+      this.gainXp(22);
+      window.NojiAudio.playSfx('discover');
+      this.spawnFloatingText(this.state.player.x, this.state.player.y - 96, `😤 참교육 완승!! (+${rewardGold}G · 평온 회복!)`, '#ffe066');
+      this.addJournal('고성방가와 쓰레기 투기를 일삼던 민폐 캠퍼들을 산림보호법과 정론으로 단호하게 혼내주어 쫓아냈다!');
+      this.notify(`😤 통쾌한 참교육 성공!! 민폐 캠퍼들이 "죄송합니다!!"라며 헐레벌떡 짐을 싸서 도망갔습니다! (+${rewardGold}G · 자연친화도 +8)`);
+      this.nuisanceEvent = null;
+      return 'cleared';
+    }
+
+    burnNuisanceTent() {
+      const ev = this.nuisanceEvent;
+      if (!ev || !ev.active) {
+        this.notify('🔥 현재 불태울 알박기 텐트나 민폐족 텐트가 주변에 없습니다.');
+        return false;
+      }
+      if (ev.burning) {
+        this.notify('🔥 이미 텐트가 활활 불타오르고 있습니다!!');
+        return false;
+      }
+
+      const p = this.state.player;
+      p.dir = vecToDir8(ev.x - p.x, ev.y - p.y);
+      p.facing = ev.x >= p.x ? 1 : -1;
+
+      ev.burning = true;
+      ev.burnTimer = 0;
+      ev.arsonByPlayer = true;
+      this.screenShake = 0.35;
+      this.state.stats.serenity = clamp(this.state.stats.serenity + 48, 0, 100);
+
+      window.NojiAudio.playSfx('spark');
+      window.NojiAudio.playSfx('torchRoar');
+
+      if (ev.mode === 'albakgi') {
+        this.spawnFloatingText(ev.x, ev.y - 78, '🔥 화르륵!! 알박기 유령 텐트 소각 시작!!', '#ff922b');
+        this.notify('🔥 6개월 방치된 흉물 [알박기 유령 텐트]에 파이어스틸 불꽃을 당겼습니다!! 속이 뻥 뚫리게 타오릅니다!!');
+      } else {
+        ev.campers.forEach((c) => {
+          c.state = 'panic';
+          c.speech = '으아아악!! 내 텐트 불탄다!! 112 신고해!! 😱🔥';
+          c.speechTimer = 8.0;
+        });
+        this.spawnFloatingText(ev.x, ev.y - 84, '🔥 민폐족 텐트 방화!! (🚓 112 순찰차 출동!!)', '#ff5252');
+        this.notify('🔥 민폐족 텐트에 불을 질렀습니다!! 진상들이 비명을 지르며 112에 신고했습니다! 🚓경찰 도착 전에 멀리 도망치거나 차 안으로 숨으세요!!');
+        this.spawnPoliceDispatch('arson_investigate', ev.x, ev.y);
+      }
+      return true;
+    }
+
+    reportNuisanceToPolice() {
+      const ev = this.nuisanceEvent;
+      if (!ev || !ev.active) {
+        this.notify('🚓 현재 신고할 민폐 캠퍼나 불법 알박기 현장이 없습니다.');
+        return false;
+      }
+      if (this.policeEvent && this.policeEvent.active) {
+        this.notify('🚓 이미 112 순찰차가 현장으로 긴급 출동 중입니다!');
+        return false;
+      }
+      window.NojiAudio.playSfx('radioStatic');
+      window.NojiAudio.playSfx('siren');
+      this.spawnPoliceDispatch('report_nuisance', ev.x, ev.y);
+      this.notify('🚓 112 산악순찰대에 불법 알박기·고성방가 민폐족을 신고했습니다! 잠시 후 순찰차가 도착합니다!');
+      return true;
+    }
+
+    // 언제든 도끼 휘두르기 ([X] 키 또는 버튼) — 사람(민폐족·이웃 NPC)을 맞추면 즉시 경찰 출동 & 경찰서행!!
+    swingAxe() {
+      const p = this.state.player;
+      if (p.inJeep || this.icuState.active || this.policeStationState.active) return false;
+      if (p.pose === 'sit' || p.pose === 'sleep') {
+        p.pose = 'stand';
+        p.seatedUid = null;
+      }
+
+      this.axeSwingTimer = 0.34;
+      window.NojiAudio.playSfx('chop');
+
+      if (this._checkHumanHitByAxe(96)) return true;
+
+      if (this.threat && this.threat.active && dist(p.x, p.y, this.threat.x, this.threat.y) < 155) {
+        return this.attackThreatWithAxe();
+      }
+
+      const nearTree = this.trees.find((t) => dist(p.x, p.y, t.x, t.y) < 95);
+      if (nearTree) {
+        this.startChopTree(nearTree);
+        return true;
+      }
+
+      this.spawnFloatingText(p.x, p.y - 88, '🪓 휙—! (주변에 사람 조심!)', '#dee2e6');
+      return true;
+    }
+
+    _checkHumanHitByAxe(hitRadius = 92) {
+      const p = this.state.player;
+      if (this.policeEvent && this.policeEvent.reason === 'axe_arrest') return true;
+
+      // 1) 민폐족 캠퍼를 도끼로 때렸을 때!
+      if (this.nuisanceEvent && this.nuisanceEvent.active && this.nuisanceEvent.campers.length > 0) {
+        const hitCamper = this.nuisanceEvent.campers.find((c) => dist(p.x, p.y, c.x, c.y) < hitRadius);
+        if (hitCamper) {
+          p.dir = vecToDir8(hitCamper.x - p.x, hitCamper.y - p.y);
+          p.facing = hitCamper.x >= p.x ? 1 : -1;
+          hitCamper.state = 'panic';
+          hitCamper.speech = '으아악!! 사, 사람 살려!! 도끼로 때렸어!! 112!! 😱';
+          hitCamper.speechTimer = 6.0;
+          const d = Math.max(1, dist(p.x, p.y, hitCamper.x, hitCamper.y));
+          hitCamper.x += ((hitCamper.x - p.x) / d) * 42;
+          hitCamper.y += ((hitCamper.y - p.y) / d) * 28;
+
+          this.screenShake = 0.55;
+          window.NojiAudio.playSfx('hit');
+          window.NojiAudio.playSfx('siren');
+          this.spawnFloatingText(hitCamper.x, hitCamper.y - 86, '💥 도끼 타격 사고!! 🚓 112 경찰 긴급체포 출동!!', '#ff4d4f');
+          this.notify('🚔 헉!! 민폐 캠퍼에게 도끼를 휘둘렀습니다!! 112 순찰차가 사이렌을 울리며 즉시 체포하러 출동합니다!!');
+          this.spawnPoliceDispatch('axe_arrest', p.x, p.y, 'axe_nuisance');
+          return true;
+        }
+      }
+
+      // 2) 일반 선량한 이웃 캠퍼(NPC)를 실수로 도끼로 때렸을 때!
+      if (this.npcVisit && this.npcVisit.active && !this.npcVisit.isHeroine) {
+        const npcX = this.npcVisit.x - 42;
+        const npcY = this.npcVisit.y + 4;
+        if (dist(p.x, p.y, npcX, npcY) < hitRadius - 8) {
+          this.screenShake = 0.55;
+          window.NojiAudio.playSfx('hit');
+          window.NojiAudio.playSfx('siren');
+          this.spawnFloatingText(npcX, npcY - 84, '😱 헉!! 이웃 캠퍼 오인 도끼질!! 🚓 112 출동!!', '#ff4d4f');
+          this.notify('🚔 아뿔싸!! 실수로 선량한 옆 캠퍼에게 도끼를 휘둘러 112 경찰이 긴급 출동했습니다!!');
+          this.spawnPoliceDispatch('axe_arrest', p.x, p.y, 'axe_npc');
+          return true;
+        }
+      }
+      return false;
+    }
+
+    spawnPoliceDispatch(reason, targetX, targetY, arrestCause = 'axe_nuisance') {
+      const p = this.state.player;
+      const fromRight = targetX > CAMP_CENTER.x;
+      const startX = clamp(targetX + (fromRight ? 340 : -340), 160, this.width - 160);
+      const startY = clamp(targetY - 120, 180, this.height - 160);
+
+      this.policeEvent = {
+        active: true,
+        reason,
+        arrestCause,
+        carX: startX,
+        carY: startY,
+        officerX: startX,
+        officerY: startY + 18,
+        targetX,
+        targetY,
+        dir: fromRight ? 6 : 2,
+        facing: fromRight ? -1 : 1,
+        phase: 'arriving',
+        timer: 0,
+        sirenTick: 0,
+        suspectPlayer: reason === 'axe_arrest' || reason === 'arson_investigate'
+      };
+      if (reason === 'axe_arrest') {
+        // 도끼 폭행은 현행범 긴급출동으로 빠르게 도착
+        this.policeEvent.carX = clamp(p.x + (fromRight ? 210 : -210), 150, this.width - 150);
+        this.policeEvent.carY = clamp(p.y - 60, 170, this.height - 140);
+        this.policeEvent.officerX = this.policeEvent.carX;
+        this.policeEvent.officerY = this.policeEvent.carY + 16;
+      }
+      return this.policeEvent;
+    }
+
+    _updateNuisanceAndPolice(dt) {
+      const p = this.state.player;
+
+      // 1) 알박기 & 민폐족 자동 스폰 타이머
+      if (!this.nuisanceEvent && !this.policeEvent && !this.threat && !(window.NojiRenderer && window.NojiRenderer.zenMode)) {
+        this.timers.nuisanceSpawn -= dt;
+        if (this.timers.nuisanceSpawn <= 0) {
+          this.timers.nuisanceSpawn = 68 + Math.random() * 45;
+          this.spawnNuisanceEvent();
+        }
+      }
+
+      // 2) 민폐족 시비 · 패싸움 · 텐트 화재 진행
+      if (this.nuisanceEvent && this.nuisanceEvent.active) {
+        const ev = this.nuisanceEvent;
+        ev.life -= dt;
+        ev.chatTimer -= dt;
+
+        if (ev.burning) {
+          ev.burnTimer += dt;
+          ev.campers.forEach((c) => {
+            const ang = (ev.burnTimer * 5.5) + (c.id === 'nuis_b' ? Math.PI : 0);
+            c.vx = Math.cos(ang) * 95;
+            c.vy = Math.sin(ang) * 55;
+            const nx = c.x + c.vx * dt;
+            const ny = c.y + c.vy * dt;
+            if (this.isWalkable(nx, ny)) {
+              c.x = nx;
+              c.y = ny;
+            }
+            c.dir = vecToDir8(c.vx, c.vy);
+            c.facing = c.vx >= 0 ? 1 : -1;
+          });
+
+          if (ev.burnTimer >= 5.2 && !ev.burnedToAsh) {
+            ev.burnedToAsh = true;
+            if (ev.mode === 'albakgi') {
+              this.addGold(150);
+              this.state.harmony += 6;
+              this.state.stats.serenity = 100;
+              window.NojiAudio.playSfx('discover');
+              this.spawnFloatingText(ev.x, ev.y - 68, '🔥 알박기 유령 텐트 완전 소각!! (통쾌함 MAX · +150G)', '#ffd43b');
+              this.addJournal('강변 명당을 무단 점령하던 불법 알박기 텐트를 불태워 흔적도 없이 정의구현했다!');
+              this.notify('🔥 흉물스럽던 알박기 텐트가 한 줌의 재가 되어 사라졌습니다!! 평온도가 100%로 회복되고 숨겨진 비상금 +150G를 발견했습니다!');
+              this.nuisanceEvent = null;
+            } else {
+              this.spawnFloatingText(ev.x, ev.y - 64, '💨 민폐족 텐트 전소! 순찰차가 현장 도착 임박!!', '#ffa94d');
+            }
+          }
+        } else {
+          // 평상시 민폐족 AI (시비 걸기 / 자기들끼리 싸우기 / 소음 공해)
+          const prof = window.NojiData.NUISANCE_PROFILES[ev.mode] || window.NojiData.NUISANCE_PROFILES.loud;
+          if (ev.chatTimer <= 0) {
+            ev.chatTimer = 4.5 + Math.random() * 2.5;
+            if (ev.mode === 'brawl' && ev.campers.length >= 2) {
+              ev.campers[0].speech = prof.linesA[Math.floor(Math.random() * prof.linesA.length)];
+              ev.campers[0].speechTimer = 4.0;
+              ev.campers[1].speech = prof.linesB[Math.floor(Math.random() * prof.linesB.length)];
+              ev.campers[1].speechTimer = 4.0;
+              if (dist(p.x, p.y, ev.x, ev.y) < 420) window.NojiAudio.playSfx('hit');
+            } else if (ev.campers[0] && prof.lines) {
+              ev.campers[0].speech = prof.lines[Math.floor(Math.random() * prof.lines.length)];
+              ev.campers[0].speechTimer = 4.2;
+            }
+          }
+
+          if (ev.mode === 'brawl') {
+            ev.brawlElapsed += dt;
+            if (ev.campers.length >= 2) {
+              const lunge = Math.sin(ev.brawlElapsed * 9) * 10;
+              ev.campers[0].x = ev.x - 22 + lunge;
+              ev.campers[1].x = ev.x + 22 - lunge;
+              ev.campers[0].dir = 2;
+              ev.campers[0].facing = 1;
+              ev.campers[1].dir = 6;
+              ev.campers[1].facing = -1;
+            }
+            // 둘이 계속 싸우면 16초 뒤 자동으로 112 경찰이 출동해서 둘 다 연행!
+            if (ev.brawlElapsed >= 16 && !this.policeEvent) {
+              window.NojiAudio.playSfx('siren');
+              this.notify('🚓 민폐 캠퍼들의 난투극 소리에 인근 주민 신고로 112 순찰차가 자동 출동했습니다!!');
+              this.spawnPoliceDispatch('brawl_dispatch', ev.x, ev.y);
+            }
+          } else if (ev.campers[0] && ev.campers[0].state === 'heckle' && !p.inJeep) {
+            // 우리 캠프의 주인공 앞으로 걸어와서 시비 걸기!
+            const c = ev.campers[0];
+            const goalX = p.x + (ev.x >= p.x ? 56 : -56);
+            const goalY = p.y + 8;
+            const dG = dist(c.x, c.y, goalX, goalY);
+            if (dG > 14 && dist(goalX, goalY, CAMP_CENTER.x, CAMP_CENTER.y) < 480) {
+              c.vx = ((goalX - c.x) / dG) * 105;
+              c.vy = ((goalY - c.y) / dG) * 105;
+              const nx = c.x + c.vx * dt;
+              const ny = c.y + c.vy * dt;
+              if (this.isWalkable(nx, ny)) {
+                c.x = nx;
+                c.y = ny;
+              }
+              c.dir = vecToDir8(c.vx, c.vy);
+              c.facing = c.vx >= 0 ? 1 : -1;
+            } else {
+              c.vx = 0;
+              c.vy = 0;
+              c.dir = vecToDir8(p.x - c.x, p.y - c.y);
+              c.facing = p.x >= c.x ? 1 : -1;
+            }
+          }
+
+          ev.campers.forEach((c) => {
+            if (c.speechTimer > 0) c.speechTimer = Math.max(0, c.speechTimer - dt);
+          });
+
+          if (ev.life <= 0 && !this.policeEvent) {
+            this.nuisanceEvent = null;
+          }
+        }
+      }
+
+      // 3) 112 순찰차 및 경찰관 출동 시퀀스
+      if (this.policeEvent && this.policeEvent.active) {
+        const pol = this.policeEvent;
+        pol.timer += dt;
+        pol.sirenTick += dt;
+
+        if (pol.reason === 'axe_arrest') {
+          pol.targetX = p.x;
+          pol.targetY = p.y;
+        }
+
+        if (pol.phase === 'arriving') {
+          const carGoalX = pol.targetX + (pol.carX >= pol.targetX ? 78 : -78);
+          const carGoalY = pol.targetY + 18;
+          const dCar = dist(pol.carX, pol.carY, carGoalX, carGoalY);
+          if (dCar > 12) {
+            pol.carX += ((carGoalX - pol.carX) / dCar) * 240 * dt;
+            pol.carY += ((carGoalY - pol.carY) / dCar) * 240 * dt;
+          }
+
+          const dOff = dist(pol.officerX, pol.officerY, pol.targetX, pol.targetY);
+          const offSpd = pol.reason === 'axe_arrest' ? 270 : 185;
+          if (dOff > 26) {
+            const dx = (pol.targetX - pol.officerX) / dOff;
+            const dy = (pol.targetY - pol.officerY) / dOff;
+            pol.officerX += dx * offSpd * dt;
+            pol.officerY += dy * offSpd * dt;
+            pol.dir = vecToDir8(dx, dy);
+            pol.facing = dx >= 0 ? 1 : -1;
+          } else {
+            pol.phase = 'acting';
+            pol.timer = 0;
+            window.NojiAudio.playSfx('whistle');
+
+            if (pol.reason === 'axe_arrest') {
+              this.triggerPoliceBooking(pol.arrestCause || 'axe_nuisance');
+              return;
+            }
+            if (pol.reason === 'arson_investigate') {
+              const dSuspect = dist(p.x, p.y, pol.targetX, pol.targetY);
+              if (!p.inJeep && dSuspect < 235) {
+                this.triggerPoliceBooking('arson_caught');
+                return;
+              }
+              this.spawnFloatingText(pol.officerX, pol.officerY - 82, '🚓 "방화 용의자가 도주했군! 민폐 야영객들도 전원 해산!"', '#74c0fc');
+              this.notify('🚓 경찰 도착 전에 현장을 멀리 벗어나 체포를 피했습니다!! 경찰이 잔불을 끄고 민폐족들도 함께 퇴거시켰습니다!');
+              this.nuisanceEvent = null;
+            } else if (pol.reason === 'report_nuisance') {
+              this.addGold(160);
+              this.state.harmony += 10;
+              this.state.stats.serenity = clamp(this.state.stats.serenity + 34, 0, 100);
+              window.NojiAudio.playSfx('discover');
+              this.spawnFloatingText(pol.officerX, pol.officerY - 82, '🚓 "고성방가·알박기 현행 단속! 즉시 철수하세요!" (+160G)', '#74c0fc');
+              this.addJournal('112 산악순찰대 신고로 고성방가 민폐 캠퍼들을 합법 단속하고 공익 신고 포상금을 받았다.');
+              this.notify('🚓 출동한 경찰관이 민폐족들에게 과태료를 부과하고 강제 철수시켰습니다! (공익 신고 포상 +160G · 친화도 +10)');
+              this.nuisanceEvent = null;
+            } else if (pol.reason === 'brawl_dispatch') {
+              this.state.stats.serenity = clamp(this.state.stats.serenity + 25, 0, 100);
+              this.spawnFloatingText(pol.officerX, pol.officerY - 82, '🚓 "삐익—! 두 분 다 쌍방폭행으로 파출소 동행합니다!"', '#74c0fc');
+              this.notify('🚓 경찰이 패싸움하던 민폐 캠퍼 둘을 나란히 순찰차에 태워 연행해 갔습니다! 박지에 다시 평화가 찾아왔습니다.');
+              this.nuisanceEvent = null;
+            }
+          }
+        } else {
+          if (pol.timer >= 2.6) {
+            this.policeEvent = null;
+          }
+        }
+      }
+    }
+
+    triggerPoliceBooking(causeType = 'axe_nuisance') {
+      this.policeEvent = null;
+      this.nuisanceEvent = null;
+      this.threat = null;
+      this.cancelFishing();
+      this.chopTask.active = false;
+      this.interiorState.active = false;
+      this.state.player.targetX = null;
+      this.state.player.targetY = null;
+      this.state.player.pose = 'stand';
+      this.state.player.inJeep = false;
+
+      this.policeStationState = { active: true, cause: causeType };
+      window.NojiAudio.playSfx('whistle');
+
+      const logMap = {
+        axe_nuisance: '시비를 걸어오던 민폐 캠퍼에게 홧김에(혹은 실수로) 도끼를 휘둘렀다가 112 순찰차에 실려 산악파출소 유치장 신세를 졌다...',
+        axe_npc: '장작을 패려다 실수로 옆 캠퍼 앞에서 도끼를 휘둘러 파출소에서 밤새 경위서와 반성문을 썼다...',
+        arson_caught: '민폐족의 텐트에 파이어스틸로 불을 질렀다가 미처 도망치지 못하고 현행범으로 붙잡혀 파출소 조사를 받았다...'
+      };
+      this.addJournal(logMap[causeType] || logMap.axe_nuisance);
+      if (this.onPoliceStation) this.onPoliceStation(causeType);
+    }
+
+    releaseFromPoliceStation() {
+      this.policeStationState.active = false;
+      const s = this.state;
+      const fine = Math.min(s.gold || 0, 180);
+      this.spendGold(fine);
+
+      s.day += 1;
+      s.timeOfDay = 8.0;
+      s.player.hp = 100;
+      s.player.flashlightOn = false;
+      s.player.x = this.jeep.x + 42;
+      s.player.y = this.jeep.y + 50;
+      s.player.dir = 0;
+      s.player.pose = 'stand';
+      s.stats.warmth = 85;
+      s.stats.satiety = 75;
+      s.stats.serenity = 78;
+
+      window.NojiAudio.playSfx('discover');
+      this.notify(`🚔 밤새 반성문 3장을 꽉 채워 쓰고 벌금·합의금(${fine}G) 납부 후 ${s.day}일차 아침 08:00에 훈방 조치되었습니다!`);
+      this.save();
     }
 
     gainXp(amount) {

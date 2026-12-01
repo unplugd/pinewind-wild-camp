@@ -817,6 +817,57 @@
           });
           break;
         }
+        case 'siren': {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          [0, 0.28, 0.56, 0.84].forEach((off, idx) => {
+            osc.frequency.setValueAtTime(idx % 2 === 0 ? 690 : 960, now + off);
+          });
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.14, now + 0.05);
+          gain.gain.setValueAtTime(0.12, now + 0.92);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 1.12);
+          osc.connect(gain).connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + 1.14);
+          break;
+        }
+        case 'whistle': {
+          const osc = ctx.createOscillator();
+          const lfo = ctx.createOscillator();
+          const lfoGain = ctx.createGain();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(2750, now);
+          lfo.frequency.value = 28;
+          lfoGain.gain.value = 120;
+          lfo.connect(lfoGain).connect(osc.frequency);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.15, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+          osc.connect(gain).connect(this.masterGain);
+          lfo.start(now);
+          osc.start(now);
+          lfo.stop(now + 0.38);
+          osc.stop(now + 0.38);
+          break;
+        }
+        case 'torchRoar': {
+          const src = ctx.createBufferSource();
+          src.buffer = this.pinkBuffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(920, now);
+          filter.frequency.exponentialRampToValueAtTime(260, now + 0.72);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+          src.connect(filter).connect(gain).connect(this.masterGain);
+          src.start(now);
+          src.stop(now + 0.76);
+          break;
+        }
         case 'pickup':
         default: {
           this._pluckNote(587.33, now, 0.45, 0.09);

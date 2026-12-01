@@ -611,6 +611,14 @@
         list.push({ y: world.npcVisit.y, draw: () => sprites.drawNPCCamp(ctx, world, this.time) });
       }
 
+      if (world.nuisanceEvent && world.nuisanceEvent.active) {
+        list.push({ y: world.nuisanceEvent.y, draw: () => sprites.drawNuisanceCamp(ctx, world, this.time) });
+      }
+
+      if (world.policeEvent && world.policeEvent.active) {
+        list.push({ y: world.policeEvent.officerY, draw: () => sprites.drawPoliceEvent(ctx, world, this.time) });
+      }
+
       world.getPlacedGearList().forEach((g) => {
         const info = world.getGearInfo(g.gearId);
         if (!info) return;
@@ -943,6 +951,21 @@
         }
       });
 
+      // 🔥 알박기·민폐 텐트 방화 시 치솟는 매연 & 불티 파티클!
+      if (world.nuisanceEvent && world.nuisanceEvent.active && world.nuisanceEvent.burning && !world.nuisanceEvent.burnedToAsh && Math.random() < dt * 28) {
+        this.particles.push({
+          x: world.nuisanceEvent.x + (Math.random() * 64 - 32),
+          y: world.nuisanceEvent.y - 24 - Math.random() * 26,
+          vx: (Math.random() - 0.3) * 28,
+          vy: -48 - Math.random() * 36,
+          size: Math.random() < 0.55 ? (6 + Math.random() * 6) : (2.5 + Math.random() * 2.5),
+          life: 1.5 + Math.random() * 0.9,
+          maxLife: 2.4,
+          type: Math.random() < 0.55 ? 'smoke' : 'spark',
+          flameType: 'warm'
+        });
+      }
+
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const pt = this.particles[i];
         pt.x += pt.vx * dt;
@@ -1198,6 +1221,32 @@
       if (world.npcVisit && world.npcVisit.active) {
         punchLight(world.npcVisit.x, world.npcVisit.y, 210, 0.95);
         warmGlows.push({ x: world.npcVisit.x, y: world.npcVisit.y, r: 170, col: '255, 180, 90', a: 0.22 });
+      }
+
+      if (world.nuisanceEvent && world.nuisanceEvent.active) {
+        const nev = world.nuisanceEvent;
+        if (nev.burning && !nev.burnedToAsh) {
+          punchLight(nev.x, nev.y - 22, 330, 0.99);
+          warmGlows.push({ x: nev.x, y: nev.y - 22, r: 280, col: '255, 115, 35', a: 0.36 });
+        } else if (nev.mode !== 'albakgi') {
+          punchLight(nev.x, nev.y - 10, 175, 0.90);
+          const raveCol = Math.floor(this.time * 8) % 2 === 0 ? '255, 45, 145' : '35, 240, 210';
+          warmGlows.push({ x: nev.x, y: nev.y - 10, r: 145, col: raveCol, a: 0.24 });
+        }
+      }
+
+      if (world.policeEvent && world.policeEvent.active) {
+        const pol = world.policeEvent;
+        const isRed = Math.floor(this.time * 10) % 2 === 0;
+        punchLight(pol.carX, pol.carY - 24, 290, 0.98);
+        punchLight(pol.officerX, pol.officerY - 24, 150, 0.92);
+        warmGlows.push({
+          x: pol.carX,
+          y: pol.carY - 28,
+          r: 250,
+          col: isRed ? '255, 50, 50' : '50, 135, 255',
+          a: 0.34
+        });
       }
 
       world.wildlifeEntities.forEach((w) => {
