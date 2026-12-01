@@ -436,6 +436,9 @@
           }
         }
       }
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+        label = label.replace('[Space]', '[우측 터치]');
+      }
       if (btn.textContent !== label) btn.textContent = label;
     }
 

@@ -1,6 +1,6 @@
 // ============================================================================
-// 솔바람 노지 (Pinewind Wild Camp) - DNF-Scale Close-Up 2.5D Renderer
-// 확대/축소 없는 고정 클로즈업 2.5D 시점 · 새벽녘 물가 물안개 · 실존 기어 렌더링
+// 솔바람 노지 (Pinewind Wild Camp) - High-Detail 1.5px Close-Up 2.5D Renderer
+// 세밀한 1.5px 도트 지형 디더링 · 0.75배 캐릭터 비례 · 새벽녘 물안개 · 모바일 액션 리플
 // ============================================================================
 (function () {
   'use strict';
@@ -9,18 +9,29 @@
     return a + (b - a) * t;
   }
 
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
-  function lerpColor(hex1, hex2, t) {
-    const c1 = parseInt(hex1.slice(1), 16);
-    const c2 = parseInt(hex2.slice(1), 16);
-    const r = Math.round(lerp((c1 >> 16) & 255, (c2 >> 16) & 255, t));
-    const g = Math.round(lerp((c1 >> 8) & 255, (c2 >> 8) & 255, t));
-    const b = Math.round(lerp(c1 & 255, c2 & 255, t));
-    return `rgb(${r},${g},${b})`;
+  function mixRgb(c1, c2, t) {
+    return [
+      Math.round(c1[0] + (c2[0] - c1[0]) * t),
+      Math.round(c1[1] + (c2[1] - c1[1]) * t),
+      Math.round(c1[2] + (c2[2] - c1[2]) * t)
+    ];
   }
+
+  function packAbgr(rgb) {
+    return (255 << 24) | (rgb[2] << 16) | (rgb[1] << 8) | rgb[0];
+  }
+
+  const BAYER4 = [
+    0 / 16,  8 / 16,  2 / 16, 10 / 16,
+    12 / 16, 4 / 16, 14 / 16,  6 / 16,
+    3 / 16, 11 / 16,  1 / 16,  9 / 16,
+    15 / 16, 7 / 16, 13 / 16,  5 / 16
+  ];
 
   class NojiRenderer {
     constructor() {
@@ -30,30 +41,31 @@
       this.height = 720;
       this.dpr = 1;
 
-      // 확대/축소 기능 제거 -> 고정 클로즈업 2.5D 카메라
+      // 고정 1.0 클로즈업 2.5D 시점 (확대/축소 제거)
       this.cam = {
         x: 1420,
         y: 890,
         zoom: 1.0
       };
 
-      // 고해상도 도트 지형 캐시 (1400 x 925 -> 2배 픽셀 매핑 2800 x 1850)
+      // 초고밀도 도트 지형 버퍼 (1866 x 1233 -> 1.5px 세밀 픽셀 매핑!)
       this.groundCanvas = document.createElement('canvas');
-      this.groundCanvas.width = 1400;
-      this.groundCanvas.height = 925;
+      this.groundCanvas.width = 1866;
+      this.groundCanvas.height = 1233;
       this.groundKey = '';
 
       // 야간 다중 광원 & 후레쉬 콘 라이트맵
       this.lightCanvas = document.createElement('canvas');
       this.lightCtx = this.lightCanvas.getContext('2d');
 
-      // 물가 전용 새벽 물안개 뱅크 캐시
+      // 물가 전용 새벽 물안개 뱅크
       this.waterMistNodes = [];
       this.waterMistSpotKey = '';
 
       this.particles = [];
       this.weatherParticles = [];
       this.ripples = [];
+      this.touchPulses = [];
       this.time = 0;
       this.zenMode = false;
     }
@@ -93,8 +105,12 @@
       };
     }
 
+    spawnTouchFeedback(sx, sy) {
+      this.touchPulses.push({ x: sx, y: sy, life: 0.28, maxLife: 0.28 });
+    }
+
     // ========================================================================
-    // 정교한 도트 지형 텍스처 빌드 (풀잎 결, 자갈밭, 모래, 들꽃 디더링)
+    // 1.5px 초고밀도 Bayer 디더링 지형 텍스처 빌드 (기존 6px 사각 블록 -> 1.5px 세밀 픽셀!)
     // ========================================================================
     _ensureGroundCache(world) {
       const season = world.getSeasonName();
@@ -107,87 +123,163 @@
       gctx.imageSmoothingEnabled = false;
 
       const spot = world.getCurrentSpot();
-      const pal = Object.assign({}, spot.groundPalette);
+      const rawPal = spot.groundPalette;
       const cc = world.campCenter;
+
+      let cGrass = hexToRgb(rawPal.grass);
+      let cGrassAlt = hexToRgb(rawPal.grassAlt);
+      let cGrassHi = hexToRgb(rawPal.grassHighlight || '#5c804d');
+      const cDirt = hexToRgb(rawPal.dirt);
+      const cDirtDark = mixRgb(cDirt, [28, 22, 16], 0.22);
+      const cSand = hexToRgb(rawPal.sand);
+      const cSandShade = mixRgb(cSand, cDirt, 0.28);
+      const cPebble = hexToRgb(rawPal.pebble);
+      const cPebbleDark = mixRgb(cPebble, [30, 34, 38], 0.26);
+      const cWaterShallow = hexToRgb(rawPal.waterShallow);
+      const cWaterDeep = hexToRgb(rawPal.waterDeep);
+      const cWaterAbyss = mixRgb(cWaterDeep, [12, 26, 38], 0.32);
 
       if (spot.id !== 'daegwallyeong_snow') {
         if (season === '봄') {
-          pal.grass = lerpColor(pal.grass, '#5b8744', 0.35);
-          pal.grassAlt = lerpColor(pal.grassAlt, '#4e7539', 0.35);
+          cGrass = mixRgb(cGrass, [91, 135, 68], 0.35);
+          cGrassAlt = mixRgb(cGrassAlt, [74, 115, 55], 0.35);
+          cGrassHi = mixRgb(cGrassHi, [132, 184, 96], 0.40);
         } else if (season === '가을') {
-          pal.grass = lerpColor(pal.grass, '#6e6538', 0.42);
-          pal.grassAlt = lerpColor(pal.grassAlt, '#5e552f', 0.42);
+          cGrass = mixRgb(cGrass, [112, 101, 56], 0.42);
+          cGrassAlt = mixRgb(cGrassAlt, [92, 82, 45], 0.42);
+          cGrassHi = mixRgb(cGrassHi, [158, 134, 68], 0.42);
         } else if (season === '겨울') {
-          pal.grass = lerpColor(pal.grass, '#bdcbd1', 0.68);
-          pal.grassAlt = lerpColor(pal.grassAlt, '#aebdc4', 0.68);
+          cGrass = mixRgb(cGrass, [196, 210, 218], 0.72);
+          cGrassAlt = mixRgb(cGrassAlt, [176, 192, 202], 0.72);
+          cGrassHi = [232, 242, 247];
         }
       }
 
-      const step = 3;
-      for (let gy = 0; gy < gc.height; gy += step) {
-        for (let gx = 0; gx < gc.width; gx += step) {
-          const wx = gx * 2;
-          const wy = gy * 2;
-          const wf = world.getWaterFactor(wx, wy);
-          const n1 = Math.sin(wx * 0.021 + wy * 0.015) * 0.5 + Math.cos(wx * 0.013 - wy * 0.023) * 0.5;
-          const n2 = ((gx * 73 ^ gy * 139) & 15) / 15 - 0.5;
+      const pGrass = packAbgr(cGrass);
+      const pGrassAlt = packAbgr(cGrassAlt);
+      const pGrassHi = packAbgr(cGrassHi);
+      const pDirt = packAbgr(cDirt);
+      const pDirtDark = packAbgr(cDirtDark);
+      const pSand = packAbgr(cSand);
+      const pSandShade = packAbgr(cSandShade);
+      const pPebble = packAbgr(cPebble);
+      const pPebbleDark = packAbgr(cPebbleDark);
+      const pWaterShallow = packAbgr(cWaterShallow);
+      const pWaterMid = packAbgr(mixRgb(cWaterShallow, cWaterDeep, 0.52));
+      const pWaterDeep = packAbgr(cWaterDeep);
+      const pWaterAbyss = packAbgr(cWaterAbyss);
 
-          let col = pal.grass;
-          if (wf > 0.48) {
-            col = n2 > 0.25 ? lerpColor(pal.waterDeep, '#153042', 0.25) : pal.waterDeep;
-          } else if (wf > 0.0) {
-            col = lerpColor(pal.waterShallow, pal.waterDeep, Math.min(1, wf / 0.48));
-          } else if (spot.waterType === 'beach' && wf > -0.95) {
-            col = n1 + n2 * 0.3 > 0.15 ? pal.sand : lerpColor(pal.sand, pal.dirt, 0.2);
-          } else if (wf > -0.38) {
-            col = n1 + n2 * 0.4 > 0.1 ? pal.pebble : lerpColor(pal.pebble, pal.sand, 0.32);
-          } else if (wf > -0.60) {
-            col = n1 > 0 ? pal.sand : lerpColor(pal.sand, pal.grass, 0.48);
-          } else {
-            const dCamp = Math.hypot(wx - cc.x, wy - cc.y);
-            if (dCamp < 245 + n1 * 34) {
-              col = lerpColor(pal.dirt, pal.grass, Math.max(0, (dCamp - 125) / 145));
+      const W = gc.width;
+      const H = gc.height;
+      const scaleX = world.width / W;
+      const scaleY = world.height / H;
+
+      if (typeof gctx.createImageData === 'function') {
+        const img = gctx.createImageData(W, H);
+        const buf = new Uint32Array(img.data.buffer);
+        const isBeach = spot.waterType === 'beach';
+
+        for (let gy = 0; gy < H; gy++) {
+          const wy = gy * scaleY;
+          const rowOff = gy * W;
+          const by = (gy & 3) << 2;
+
+          for (let gx = 0; gx < W; gx++) {
+            const wx = gx * scaleX;
+            const dither = BAYER4[by | (gx & 3)] - 0.5;
+            const wf = world.getWaterFactor(wx, wy);
+            const n1 = Math.sin(wx * 0.018 + wy * 0.014) * 0.5 + Math.cos(wx * 0.011 - wy * 0.021) * 0.5;
+            const nFine = Math.sin(wx * 0.085 - wy * 0.075) * 0.22;
+
+            let pix = pGrass;
+            if (wf > 0.56 + dither * 0.10) {
+              pix = (n1 + dither * 0.6 > 0.22) ? pWaterAbyss : pWaterDeep;
+            } else if (wf > 0.24 + dither * 0.09) {
+              pix = pWaterMid;
+            } else if (wf > 0.0 + dither * 0.06) {
+              pix = pWaterShallow;
+            } else if (isBeach && wf > -0.95 + dither * 0.12) {
+              pix = (n1 + nFine + dither * 0.5 > 0.12) ? pSand : pSandShade;
+            } else if (wf > -0.36 + dither * 0.08) {
+              pix = (n1 + nFine + dither * 0.6 > 0.05) ? pPebble : pPebbleDark;
+            } else if (wf > -0.58 + dither * 0.10) {
+              pix = (wf + dither * 0.18 > -0.47) ? pSand : pGrassAlt;
             } else {
-              col = (n1 + n2 * 0.35) > 0.1 ? pal.grass : pal.grassAlt;
+              const dxC = wx - cc.x;
+              const dyC = wy - cc.y;
+              const dCamp = Math.sqrt(dxC * dxC + dyC * dyC);
+              const dirtR = 225 + n1 * 32;
+              if (dCamp < dirtR) {
+                const tDirt = (dCamp - 115) / 115 + dither * 0.42;
+                if (tDirt < 0.25) pix = (nFine + dither * 0.4 > 0.08) ? pDirtDark : pDirt;
+                else if (tDirt < 0.72) pix = pDirt;
+                else pix = pGrassAlt;
+              } else {
+                const vGrass = n1 + nFine + dither * 0.55;
+                if (vGrass > 0.36) pix = pGrassHi;
+                else if (vGrass > -0.08) pix = pGrass;
+                else pix = pGrassAlt;
+              }
             }
+
+            buf[rowOff + gx] = pix;
           }
-          gctx.fillStyle = col;
-          gctx.fillRect(gx, gy, step, step);
         }
+        gctx.putImageData(img, 0, 0);
+      } else {
+        gctx.fillStyle = rawPal.grass;
+        gctx.fillRect(0, 0, W, H);
       }
 
-      // 풍성한 도트 잔디 포기와 강변 조약돌, 낙엽, 들꽃 디테일
-      for (let i = 0; i < 4200; i++) {
-        const gx = (i * 227 + 19) % gc.width;
-        const gy = (i * 389 + 53) % gc.height;
-        const wx = gx * 2;
-        const wy = gy * 2;
-        const wf = world.getWaterFactor(wx, wy);
-        if (wf > -0.04) continue;
+      // 14,000개의 세밀한 1~2px 도트 잔디잎 결, 강자갈 음영, 솔잎, 야생화 디테일!
+      const grassTipHex = `rgb(${cGrassHi[0]},${cGrassHi[1]},${cGrassHi[2]})`;
+      const grassBaseHex = `rgb(${cGrassAlt[0]},${cGrassAlt[1]},${cGrassAlt[2]})`;
 
-        if (wf > -0.40) {
-          // 입체 강자갈 도트 (명암 2톤!)
-          gctx.fillStyle = i % 3 === 0 ? '#a8a59d' : '#63625d';
+      for (let i = 0; i < 14500; i++) {
+        const gx = (i * 313 + 29) % (W - 4);
+        const gy = (i * 521 + 71) % (H - 4);
+        const wx = gx * scaleX;
+        const wy = gy * scaleY;
+        const wf = world.getWaterFactor(wx, wy);
+        if (wf > -0.02) continue;
+
+        if (wf > -0.39) {
+          // 세밀한 3톤 입체 조약돌 도트
+          gctx.fillStyle = '#3e403d';
+          gctx.fillRect(gx, gy + 1, 3, 2);
+          gctx.fillStyle = (i % 3 === 0) ? '#b2afa6' : ((i % 2 === 0) ? '#8a8880' : '#6e6d67');
           gctx.fillRect(gx, gy, 3, 2);
-          gctx.fillStyle = 'rgba(255,255,255,0.22)';
-          gctx.fillRect(gx, gy, 2, 1);
+          gctx.fillStyle = 'rgba(255,255,255,0.30)';
+          gctx.fillRect(gx, gy, 1, 1);
         } else if (spot.id !== 'daegwallyeong_snow' && season !== '겨울') {
-          if (i % 17 === 0) {
-            // 야생화 & 클로버 도트
-            gctx.fillStyle = season === '봄' ? '#ffd6e3' : (season === '가을' ? '#e89b3c' : '#fff3b0');
-            gctx.fillRect(gx, gy, 2, 2);
-            gctx.fillStyle = '#3b6636';
-            gctx.fillRect(gx, gy + 2, 2, 1);
+          const dCamp = Math.hypot(wx - cc.x, wy - cc.y);
+          if (dCamp < 190) {
+            // 박지 마사토 잔돌 디테일
+            if (i % 5 === 0) {
+              gctx.fillStyle = 'rgba(40,30,20,0.32)';
+              gctx.fillRect(gx, gy, 2, 1);
+            }
+            continue;
+          }
+          if (i % 34 === 0) {
+            // 앙증맞은 도트 들꽃 & 토끼풀
+            gctx.fillStyle = '#365e32';
+            gctx.fillRect(gx, gy + 1, 3, 2);
+            gctx.fillStyle = season === '봄' ? '#ffc2d4' : (season === '가을' ? '#f08c2e' : '#fff3b0');
+            gctx.fillRect(gx + 1, gy, 1, 1);
+            gctx.fillRect(gx, gy + 1, 1, 1);
+            gctx.fillRect(gx + 2, gy + 1, 1, 1);
           } else {
-            // 도트 풀잎 결 (DNF 잔디 질감!)
-            gctx.fillStyle = pal.grassHighlight || '#5c804d';
-            gctx.fillRect(gx, gy, 1, 3);
+            // 1px 마이크로 풀잎 포기 (어두운 뿌리 + 밝은 잎끝)
+            gctx.fillStyle = grassBaseHex;
+            gctx.fillRect(gx, gy + 2, 3, 1);
+            gctx.fillStyle = grassTipHex;
+            gctx.fillRect(gx, gy, 1, 2);
             gctx.fillRect(gx + 2, gy + 1, 1, 2);
           }
         }
       }
 
-      // 물가 전용 새벽 물안개 앵커 포인트 생성
       this._buildWaterMistNodes(world);
     }
 
@@ -196,7 +288,6 @@
       this.waterMistSpotKey = world.state.currentSpotId;
       this.waterMistNodes = [];
 
-      // 수면 바로 위와 물가 자갈밭 경계(wf: -0.55 ~ +0.85)에만 물안개 뱅크 배치!
       for (let i = 0; i < 180 && this.waterMistNodes.length < 36; i++) {
         const wx = 120 + ((i * 331) % (world.width - 240));
         const wy = 160 + ((i * 277 + 91) % (world.height - 240));
@@ -205,8 +296,8 @@
           this.waterMistNodes.push({
             baseX: wx,
             baseY: wy,
-            rx: 155 + (i % 5) * 42,
-            ry: 54 + (i % 4) * 18,
+            rx: 150 + (i % 5) * 40,
+            ry: 52 + (i % 4) * 16,
             speed: 12 + (i % 4) * 6,
             phase: i * 0.9
           });
@@ -224,14 +315,14 @@
 
       const p = world.state.player;
       let targetCamX = p.inJeep && world.jeep ? world.jeep.x : p.x;
-      let targetCamY = (p.inJeep && world.jeep ? world.jeep.y : p.y) - 42;
+      let targetCamY = (p.inJeep && world.jeep ? world.jeep.y : p.y) - 34;
 
       if (this.zenMode) {
         const fire = world.getPlacedGearList().find((g) => world.getGearInfo(g.gearId)?.category === 'fire' && g.lit);
         const cx = fire ? (fire.x * 0.6 + p.x * 0.4) : p.x;
         const cy = fire ? (fire.y * 0.6 + p.y * 0.4) : p.y;
-        targetCamX = cx + Math.sin(this.time * 0.18) * 32;
-        targetCamY = cy - 36 + Math.cos(this.time * 0.14) * 14;
+        targetCamX = cx + Math.sin(this.time * 0.18) * 28;
+        targetCamY = cy - 30 + Math.cos(this.time * 0.14) * 12;
       }
 
       const halfW = this.width / 2;
@@ -244,8 +335,8 @@
       this.cam.x += (targetCamX - this.cam.x) * Math.min(1, dt * 6.0);
       this.cam.y += (targetCamY - this.cam.y) * Math.min(1, dt * 6.0);
 
-      const shakeX = world.screenShake > 0 ? (Math.random() - 0.5) * 18 * world.screenShake : 0;
-      const shakeY = world.screenShake > 0 ? (Math.random() - 0.5) * 18 * world.screenShake : 0;
+      const shakeX = world.screenShake > 0 ? (Math.random() - 0.5) * 16 * world.screenShake : 0;
+      const shakeY = world.screenShake > 0 ? (Math.random() - 0.5) * 16 * world.screenShake : 0;
 
       this._updateParticles(world, dt);
 
@@ -257,26 +348,25 @@
       ctx.fillStyle = '#141d18';
       ctx.fillRect(0, 0, this.width, this.height);
 
-      // 월드 공간 진입 (고정 1:1 클로즈업 2.5D 시점)
       ctx.save();
       ctx.translate(Math.round(this.width / 2 + shakeX - this.cam.x), Math.round(this.height / 2 + shakeY - this.cam.y));
 
-      // 1) 고디테일 도트 지형 베이스
+      // 1) 1.5px 세밀 디더링 도트 지형
       ctx.drawImage(this.groundCanvas, 0, 0, world.width, world.height);
 
-      // 2) 수면 물결 · 파도 포말 · 낚시 찌
+      // 2) 수면 잔물결 · 파도 포말 · 낚시 찌
       this._drawWaterEffects(ctx, world);
 
-      // 3) 새벽녘 물가 전용 하층 물안개 (수면 바로 위로 깔리는 안개!)
+      // 3) 새벽녘 물가 하층 물안개
       this._drawDawnWaterMist(ctx, world, 0.65);
 
       // 4) 발자국 & 타프 바닥 그늘
       this._drawGroundOverlays(ctx, world);
 
-      // 5) 2.5D 깊이 정렬(Y-Sort) 오브젝트 (지프, 실존 기어, 주인공, 서연, 하늘이, 숲 나무, 맹수)
+      // 5) 2.5D 깊이 정렬(Y-Sort) 오브젝트
       this._drawYSortedEntities(ctx, world);
 
-      // 6) 새벽녘 물가 상층 물안개 (발목과 바위 사이로 스며드는 입체 안개!)
+      // 6) 새벽녘 물가 상층 물안개
       this._drawDawnWaterMist(ctx, world, 0.42);
 
       // 7) 모닥불 불티 & 난로 연기 파티클
@@ -292,18 +382,16 @@
 
       ctx.restore();
 
-      // 10) 칠흑 같은 야간 어둠 & 후레쉬 부채꼴 광선 & 페트로막스/화로 난색 조명 패스
+      // 10) 야간 칠흑 어둠 & 오라이트 후레쉬 콘 & 랜턴/화로 조명 패스
       this._drawLightingPass(ctx, world);
 
-      // 11) 비·눈·단풍잎·꽃잎 날씨 연출
-      this._drawWeatherScreenOverlay(ctx, world);
+      // 11) 비·눈·단풍잎·꽃잎 날씨 연출 + 모바일 우측 터치 액션 리플
+      this._drawWeatherScreenOverlay(ctx);
+      this._drawTouchPulses(ctx);
 
       ctx.restore();
     }
 
-    // ========================================================================
-    // 새벽녘(04:30 ~ 08:30) 및 안개 날씨 시 물가 주변에 피어오르는 입체 물안개!
-    // ========================================================================
     _drawDawnWaterMist(ctx, world, layerScale) {
       const intensity = world.getDawnMistIntensity();
       if (intensity <= 0.02 || !this.waterMistNodes.length) return;
@@ -317,7 +405,6 @@
         const mx = m.baseX + driftX;
         const my = m.baseY + driftY;
 
-        // 화면 밖 컬링
         if (mx + m.rx < this.cam.x - this.width * 0.6 || mx - m.rx > this.cam.x + this.width * 0.6) continue;
         if (my + m.ry < this.cam.y - this.height * 0.6 || my - m.ry > this.cam.y + this.height * 0.6) continue;
 
@@ -345,27 +432,29 @@
       const isSunset = world.state.timeOfDay >= 16.8 && world.state.timeOfDay <= 19.2;
 
       ctx.save();
-      for (let i = 0; i < 65; i++) {
+      // 세밀한 도트 수면 윤슬 반짝임
+      for (let i = 0; i < 85; i++) {
         const wx = ((i * 271 + Math.floor(this.time * 18 * (spot.waterType === 'river' ? 1.2 : 0.4))) % (world.width - 200)) + 100;
         const wy = ((i * 193) % (world.height - 180)) + 90;
         const wf = world.getWaterFactor(wx, wy);
-        if (wf <= 0.05) continue;
+        if (wf <= 0.04) continue;
 
-        const waveOffset = Math.sin(this.time * 2.1 + i) * 14;
-        const alpha = 0.16 + Math.sin(this.time * 1.8 + i * 1.7) * 0.08;
+        const waveOffset = Math.sin(this.time * 2.1 + i) * 12;
+        const alpha = 0.18 + Math.sin(this.time * 1.9 + i * 1.7) * 0.09;
         ctx.fillStyle = isSunset
           ? `rgba(255, 186, 115, ${alpha * 1.6})`
           : (isNight ? `rgba(190, 222, 255, ${alpha})` : `rgba(255, 255, 255, ${alpha})`);
-        ctx.fillRect(Math.round(wx + waveOffset - 16), Math.round(wy), 32, 3);
+        ctx.fillRect(Math.round(wx + waveOffset - 10), Math.round(wy), 20, 1.5);
+        ctx.fillRect(Math.round(wx + waveOffset - 4), Math.round(wy + 3), 9, 1.5);
       }
 
       if (spot.waterType === 'beach') {
-        const surfShift = Math.sin(this.time * 1.15) * 16;
-        ctx.strokeStyle = 'rgba(255, 252, 242, 0.38)';
-        ctx.lineWidth = 6;
+        const surfShift = Math.sin(this.time * 1.15) * 14;
+        ctx.strokeStyle = 'rgba(255, 252, 242, 0.42)';
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
-        for (let x = 80; x <= world.width - 80; x += 36) {
-          const sy = 1255 + Math.sin(x * 0.0024) * 58 + Math.sin(x * 0.008) * 20 + surfShift;
+        for (let x = 80; x <= world.width - 80; x += 24) {
+          const sy = 1252 + Math.sin(x * 0.0024) * 58 + Math.sin(x * 0.008) * 20 + surfShift;
           if (x === 80) ctx.moveTo(x, sy);
           else ctx.lineTo(x, sy);
         }
@@ -374,37 +463,39 @@
 
       for (const rp of this.ripples) {
         ctx.strokeStyle = `rgba(225, 245, 255, ${rp.alpha})`;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.52, 0, 0, Math.PI * 2);
+        ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.50, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // 시마노 낚싯줄 & 도트 찌
+      // 0.75배 주인공의 시마노 낚싯대 끝단과 정확히 이어지는 낚싯줄 & 도트 찌
       if (world.fishing.active) {
         const p = world.state.player;
         const bx = world.fishing.bobberX;
-        const by = world.fishing.bobberY + (world.fishing.phase === 'bite' ? Math.sin(this.time * 28) * 7 + 4 : Math.sin(this.time * 3.5) * 3);
+        const by = world.fishing.bobberY + (world.fishing.phase === 'bite' ? Math.sin(this.time * 28) * 6 + 3 : Math.sin(this.time * 3.5) * 2.5);
 
-        ctx.strokeStyle = 'rgba(240, 248, 255, 0.72)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(240, 248, 255, 0.75)';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        const rodTipX = p.x + p.facing * 62;
-        const rodTipY = p.y - 126;
+        const rodTipX = p.x + p.facing * 50;
+        const rodTipY = p.y - 84;
         ctx.moveTo(rodTipX, rodTipY);
-        ctx.quadraticCurveTo((rodTipX + bx) * 0.5, Math.min(rodTipY, by) + 32, bx, by);
+        ctx.quadraticCurveTo((rodTipX + bx) * 0.5, Math.min(rodTipY, by) + 28, bx, by);
         ctx.stroke();
 
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(bx - 5), Math.round(by - 4), 10, 8);
+        ctx.fillRect(Math.round(bx - 3), Math.round(by - 3), 6, 5);
         ctx.fillStyle = '#ff4d3d';
-        ctx.fillRect(Math.round(bx - 5), Math.round(by - 8), 10, 5);
+        ctx.fillRect(Math.round(bx - 3), Math.round(by - 6), 6, 3);
+        ctx.fillStyle = '#212529';
+        ctx.fillRect(Math.round(bx - 1), Math.round(by - 9), 2, 3);
 
         if (world.fishing.phase === 'bite') {
           ctx.strokeStyle = 'rgba(255, 223, 107, 0.9)';
-          ctx.lineWidth = 2.5;
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.ellipse(bx, by + 2, 18 + Math.sin(this.time * 16) * 5, 10, 0, 0, Math.PI * 2);
+          ctx.ellipse(bx, by + 2, 15 + Math.sin(this.time * 16) * 4, 8, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
@@ -413,8 +504,8 @@
 
     _drawGroundOverlays(ctx, world) {
       for (const fp of world.footprints) {
-        ctx.fillStyle = `rgba(35, 30, 24, ${fp.alpha * 0.38})`;
-        ctx.fillRect(Math.round(fp.x - 4), Math.round(fp.y - 2), 8, 4);
+        ctx.fillStyle = `rgba(35, 30, 24, ${fp.alpha * 0.36})`;
+        ctx.fillRect(Math.round(fp.x - 3), Math.round(fp.y - 1.5), 6, 3);
       }
 
       world.getPlacedGearList().forEach((g) => {
@@ -422,16 +513,16 @@
         if (!info || info.category !== 'tarp') return;
         ctx.fillStyle = 'rgba(12, 18, 14, 0.22)';
         ctx.beginPath();
-        ctx.ellipse(g.x, g.y + 18, info.coverRadius * 0.94, info.coverRadius * 0.55, 0, 0, Math.PI * 2);
+        ctx.ellipse(g.x, g.y + 14, info.coverRadius * 0.88, info.coverRadius * 0.50, 0, 0, Math.PI * 2);
         ctx.fill();
       });
 
       const p = world.state.player;
       if (p.targetX !== null && p.targetY !== null) {
         ctx.strokeStyle = 'rgba(255, 236, 179, 0.65)';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.ellipse(p.targetX, p.targetY, 16 + Math.sin(this.time * 5) * 3, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.targetX, p.targetY, 13 + Math.sin(this.time * 5) * 2.5, 7, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -448,7 +539,7 @@
       });
 
       world.forageNodes.forEach((f) => {
-        list.push({ y: f.y, draw: () => this._drawForageNode(ctx, world, f) });
+        list.push({ y: f.y, draw: () => sprites.drawForageNode(ctx, world, f, this.time) });
       });
 
       world.cleanNodes.forEach((c) => {
@@ -467,7 +558,7 @@
         const info = world.getGearInfo(g.gearId);
         if (!info) return;
         if (info.category === 'tarp') {
-          list.push({ y: g.y + 72, draw: () => this._drawRealTarp(ctx, world, g, info) });
+          list.push({ y: g.y + 62, draw: () => this._drawRealTarp(ctx, world, g, info) });
         } else {
           list.push({ y: g.y, draw: () => sprites.drawPlacedGear(ctx, world, g, info, this.time) });
         }
@@ -479,14 +570,13 @@
       });
 
       world.wildlifeEntities.forEach((w) => {
-        list.push({ y: w.y, draw: () => this._drawWildlife(ctx, w) });
+        list.push({ y: w.y, draw: () => sprites.drawWildlife(ctx, w, this.time) });
       });
 
       if (world.threat && world.threat.active) {
         list.push({ y: world.threat.y, draw: () => sprites.drawThreat(ctx, world, this.time) });
       }
 
-      // 동행/결혼 중인 한서연
       if (world.seoyeonEntity) {
         list.push({
           y: world.seoyeonEntity.y,
@@ -494,7 +584,6 @@
         });
       }
 
-      // 결혼 후 함께 캠핑하는 아이 하늘이
       if (world.childEntity) {
         list.push({
           y: world.childEntity.y,
@@ -502,7 +591,6 @@
         });
       }
 
-      // 고디테일 주인공
       if (world.state.player.pose !== 'sleep') {
         list.push({
           y: world.state.player.y,
@@ -519,24 +607,26 @@
     _drawRealTarp(ctx, world, g, info) {
       const p = world.state.player;
       const under = Math.hypot(p.x - g.x, p.y - g.y) < info.coverRadius * 0.9;
-      const alpha = under ? 0.42 : 0.88;
-      const w = info.id === 'recta_tarp' ? 340 : 285;
-      const roofY = -148;
+      const alpha = under ? 0.42 : 0.90;
+      const w = info.id === 'recta_tarp' ? 292 : 246;
+      const roofY = -124;
 
       ctx.save();
       ctx.translate(Math.round(g.x), Math.round(g.y));
 
-      // 레드 가이라인 스트링 & 타프 폴대
-      ctx.strokeStyle = 'rgba(220, 65, 55, 0.72)';
-      ctx.lineWidth = 2;
+      // 레드 케블라 가이라인 & 알루미늄 스토퍼 & V펙
+      ctx.strokeStyle = 'rgba(220, 65, 55, 0.76)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(-w * 0.5, roofY + 12); ctx.lineTo(-w * 0.65, 22);
-      ctx.moveTo(w * 0.5, roofY + 12); ctx.lineTo(w * 0.65, 22);
+      ctx.moveTo(-w * 0.5, roofY + 10); ctx.lineTo(-w * 0.64, 18);
+      ctx.moveTo(w * 0.5, roofY + 10); ctx.lineTo(w * 0.64, 18);
       ctx.stroke();
 
-      ctx.fillStyle = info.id === 'recta_tarp' ? '#8c6239' : '#b02a2a'; // 노르디스크 우드폴 vs 힐레베르그 레드폴!
-      ctx.fillRect(Math.round(-w * 0.49), roofY, 6, -roofY + 16);
-      ctx.fillRect(Math.round(w * 0.49 - 6), roofY, 6, -roofY + 16);
+      // 타프 메인 폴대 (노르디스크 우드폴 vs 힐레베르그 레드폴)
+      const poleCol = info.id === 'recta_tarp' ? '#8c6239' : '#b02a2a';
+      ctx.fillStyle = poleCol;
+      ctx.fillRect(Math.round(-w * 0.49), roofY, 4.5, -roofY + 14);
+      ctx.fillRect(Math.round(w * 0.49 - 4.5), roofY, 4.5, -roofY + 14);
 
       ctx.globalAlpha = alpha;
       ctx.fillStyle = info.color;
@@ -544,120 +634,53 @@
       if (info.id === 'recta_tarp') {
         ctx.moveTo(-w * 0.52, roofY);
         ctx.lineTo(w * 0.52, roofY);
-        ctx.lineTo(w * 0.58, roofY + 86);
-        ctx.lineTo(-w * 0.58, roofY + 86);
+        ctx.lineTo(w * 0.58, roofY + 74);
+        ctx.lineTo(-w * 0.58, roofY + 74);
       } else {
         ctx.moveTo(-w * 0.5, roofY + 6);
-        ctx.quadraticCurveTo(0, roofY - 18, w * 0.5, roofY + 6);
-        ctx.lineTo(w * 0.58, roofY + 68);
-        ctx.quadraticCurveTo(0, roofY + 84, -w * 0.58, roofY + 68);
+        ctx.quadraticCurveTo(0, roofY - 16, w * 0.5, roofY + 6);
+        ctx.lineTo(w * 0.58, roofY + 58);
+        ctx.quadraticCurveTo(0, roofY + 72, -w * 0.58, roofY + 58);
       }
       ctx.closePath();
       ctx.fill();
 
-      // 리지라인 보강 웨빙 디테일
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-      ctx.lineWidth = 3;
+      // 리지라인 중앙 보강 웨빙 & 황동 아일렛 디테일
+      ctx.strokeStyle = 'rgba(24, 22, 18, 0.34)';
+      ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.restore();
-    }
-
-    _drawForageNode(ctx, world, f) {
-      const item = window.NojiData.ITEMS[f.itemId];
-      if (!item) return;
-      const near = Math.hypot(world.state.player.x - f.x, world.state.player.y - f.y) < 105;
-      const bobY = Math.sin(this.time * 2.5 + f.bob) * 3;
-
-      ctx.save();
-      ctx.translate(Math.round(f.x), Math.round(f.y));
-
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath();
-      ctx.ellipse(0, 6, 18, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (near && !this.zenMode) {
-        ctx.strokeStyle = 'rgba(255, 236, 168, 0.85)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.ellipse(0, 5, 24, 12, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      ctx.font = '28px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(item.icon, 0, -8 + bobY);
+      ctx.moveTo(-w * 0.51, roofY + 3);
+      ctx.lineTo(w * 0.51, roofY + 3);
+      ctx.stroke();
       ctx.restore();
     }
 
     _drawCleanNode(ctx, c) {
       ctx.save();
       ctx.translate(Math.round(c.x), Math.round(c.y));
-      ctx.fillStyle = 'rgba(50, 45, 38, 0.68)';
+      ctx.fillStyle = 'rgba(46, 41, 34, 0.72)';
       ctx.beginPath();
-      ctx.ellipse(0, 4, 18, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 3, 13, 6.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#868e96';
+      ctx.fillRect(-5, -1, 4, 3);
+      ctx.fillStyle = '#adb5bd';
+      ctx.fillRect(1, 0, 5, 2);
 
       ctx.strokeStyle = 'rgba(158, 247, 167, 0.88)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.ellipse(0, 4, 24, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 3, 18, 9, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
       if (!this.zenMode) {
-        ctx.font = 'bold 13px "Pretendard", sans-serif';
+        ctx.font = 'bold 11.5px "Pretendard", sans-serif';
         ctx.fillStyle = '#c8f7cb';
         ctx.textAlign = 'center';
-        ctx.fillText('🧹 클린 정리', 0, -16);
-      }
-      ctx.restore();
-    }
-
-    _drawWildlife(ctx, w) {
-      const info = window.NojiData.WILDLIFE[w.id];
-      if (!info) return;
-
-      ctx.save();
-      ctx.translate(Math.round(w.x), Math.round(w.y));
-
-      if (w.id === 'firefly') {
-        const glow = 0.45 + Math.sin(this.time * 5 + w.life) * 0.4;
-        ctx.fillStyle = `rgba(182, 255, 120, ${glow})`;
-        ctx.beginPath();
-        ctx.arc(0, -16 + Math.sin(this.time * 3) * 7, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#f2ffd9';
-        ctx.fillRect(-2, Math.round(-18 + Math.sin(this.time * 3) * 7), 4, 4);
-      } else {
-        const hopY = Math.abs(Math.sin(w.hop)) * 6;
-        ctx.fillStyle = 'rgba(0,0,0,0.28)';
-        ctx.beginPath();
-        ctx.ellipse(0, 6, 18, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.save();
-        ctx.scale(w.facing, 1);
-        ctx.font = '34px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(info.icon, 0, -14 - hopY);
-        ctx.restore();
-
-        if (!this.zenMode) {
-          if (!w.observed) {
-            ctx.font = 'bold 12px "Pretendard", sans-serif';
-            ctx.fillStyle = '#ffe999';
-            ctx.textAlign = 'center';
-            ctx.fillText('✨NEW', 0, -40 - hopY);
-          } else if (w.interacted) {
-            ctx.font = '13px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('💚', 0, -38 - hopY);
-          }
-        }
+        ctx.fillText('🧹 클린 정리', 0, -13);
       }
       ctx.restore();
     }
@@ -671,29 +694,29 @@
       ctx.save();
       ctx.translate(Math.round(pl.x), Math.round(pl.y));
 
-      const r = info.category === 'tarp' ? info.coverRadius : info.radius + 14;
+      const r = info.category === 'tarp' ? info.coverRadius * 0.88 : info.radius + 10;
       ctx.fillStyle = valid ? 'rgba(144, 238, 144, 0.22)' : 'rgba(255, 99, 99, 0.28)';
       ctx.strokeStyle = valid ? 'rgba(175, 255, 175, 0.88)' : 'rgba(255, 120, 120, 0.92)';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(0, 6, r, r * 0.56, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 5, r, r * 0.52, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = '36px sans-serif';
+      ctx.font = '28px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(info.icon, 0, -16);
+      ctx.fillText(info.icon, 0, -14);
 
-      ctx.font = 'bold 14px "Pretendard", sans-serif';
+      ctx.font = 'bold 13px "Pretendard", sans-serif';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(valid ? '클릭하여 피칭/설치 (ESC 취소)' : '설치 불가 위치', 0, -48);
+      ctx.fillText(valid ? '터치/클릭하여 피칭 (취소 가능)' : '설치 불가 위치', 0, -40);
       ctx.restore();
     }
 
     _drawFloatingTexts(ctx, world) {
       ctx.save();
-      ctx.font = 'bold 15px "Pretendard", "Apple SD Gothic Neo", sans-serif';
+      ctx.font = 'bold 14px "Pretendard", "Apple SD Gothic Neo", sans-serif';
       ctx.textAlign = 'center';
       for (const ft of world.floatingTexts) {
         const a = Math.min(1, ft.life);
@@ -717,13 +740,13 @@
         if (info.category === 'fire' && g.lit && Math.random() < dt * 11) {
           const isStove = info.id === 'wood_stove';
           this.particles.push({
-            x: g.x + (isStove ? 18 : (Math.random() * 20 - 10)),
-            y: g.y + (isStove ? -162 : -32),
-            vx: (Math.random() - 0.35) * 20,
-            vy: -34 - Math.random() * 24,
-            size: isStove ? (6 + Math.random() * 6) : (3 + Math.random() * 3),
-            life: 1.5 + Math.random() * 0.9,
-            maxLife: 2.3,
+            x: g.x + (isStove ? 14 : (Math.random() * 16 - 8)),
+            y: g.y + (isStove ? -125 : -26),
+            vx: (Math.random() - 0.35) * 18,
+            vy: -30 - Math.random() * 22,
+            size: isStove ? (4.5 + Math.random() * 4.5) : (2 + Math.random() * 2),
+            life: 1.4 + Math.random() * 0.8,
+            maxLife: 2.2,
             type: isStove || Math.random() < 0.42 ? 'smoke' : 'spark',
             flameType: g.flameType || 'warm'
           });
@@ -734,21 +757,26 @@
         const pt = this.particles[i];
         pt.x += pt.vx * dt;
         pt.y += pt.vy * dt;
-        if (pt.type === 'smoke') pt.size += dt * 6.5;
+        if (pt.type === 'smoke') pt.size += dt * 5.2;
         pt.life -= dt;
         if (pt.life <= 0) this.particles.splice(i, 1);
+      }
+
+      for (let i = this.touchPulses.length - 1; i >= 0; i--) {
+        this.touchPulses[i].life -= dt;
+        if (this.touchPulses[i].life <= 0) this.touchPulses.splice(i, 1);
       }
 
       if (world.state.weather === 'rain' && Math.random() < dt * 20) {
         const rx = this.cam.x + (Math.random() - 0.5) * this.width;
         const ry = this.cam.y + (Math.random() - 0.5) * this.height;
         if (world.getWaterFactor(rx, ry) > 0.05) {
-          this.ripples.push({ x: rx, y: ry, r: 3, alpha: 0.65 });
+          this.ripples.push({ x: rx, y: ry, r: 2.5, alpha: 0.65 });
         }
       }
       for (let i = this.ripples.length - 1; i >= 0; i--) {
         const rp = this.ripples[i];
-        rp.r += dt * 30;
+        rp.r += dt * 26;
         rp.alpha -= dt * 0.65;
         if (rp.alpha <= 0) this.ripples.splice(i, 1);
       }
@@ -798,7 +826,7 @@
       for (const pt of this.particles) {
         const a = Math.max(0, pt.life / pt.maxLife);
         if (pt.type === 'smoke') {
-          ctx.fillStyle = `rgba(218, 225, 232, ${a * 0.25})`;
+          ctx.fillStyle = `rgba(218, 225, 232, ${a * 0.24})`;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
           ctx.fill();
@@ -806,7 +834,7 @@
           ctx.fillStyle = pt.flameType === 'ocean'
             ? `rgba(130, 255, 230, ${a})`
             : `rgba(255, 212, 110, ${a})`;
-          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), Math.round(pt.size), Math.round(pt.size));
+          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), Math.max(1.5, pt.size), Math.max(1.5, pt.size));
         }
       }
     }
@@ -910,21 +938,21 @@
       const hasTacLight = Boolean(world.state.ownedGear.tactical_flashlight);
 
       if (p.inJeep && world.jeep) {
-        punchLight(world.jeep.x, world.jeep.y - 26, 155, 0.94);
-        punchCone(world.jeep.x + 98, world.jeep.y - 22, 0.05, 580, 0.48, 0.99);
-        warmGlows.push({ x: world.jeep.x, y: world.jeep.y - 26, r: 125, col: '255, 215, 130', a: 0.22 });
+        punchLight(world.jeep.x, world.jeep.y - 22, 145, 0.94);
+        punchCone(world.jeep.x + 88, world.jeep.y - 18, 0.05, 560, 0.48, 0.99);
+        warmGlows.push({ x: world.jeep.x, y: world.jeep.y - 22, r: 115, col: '255, 215, 130', a: 0.22 });
       } else if (p.flashlightOn && (p.flashlightBattery || 0) > 0) {
-        const beamRange = hasTacLight ? 620 : 435;
+        const beamRange = hasTacLight ? 600 : 420;
         const spread = hasTacLight ? 0.54 : 0.42;
-        punchLight(p.x, p.y - 48, 62, 0.78);
-        punchCone(p.x + p.facing * 18, p.y - 58, p.aimAngle || 0, beamRange, spread, 0.99);
+        punchLight(p.x, p.y - 38, 52, 0.78);
+        punchCone(p.x + p.facing * 16, p.y - 46, p.aimAngle || 0, beamRange, spread, 0.99);
       } else {
-        punchLight(p.x, p.y - 36, 40, 0.24);
+        punchLight(p.x, p.y - 28, 34, 0.24);
       }
 
       if (world.jeep && !p.inJeep) {
-        punchLight(world.jeep.x - 102, world.jeep.y - 24, 52, 0.50);
-        warmGlows.push({ x: world.jeep.x - 102, y: world.jeep.y - 24, r: 42, col: '255, 110, 55', a: 0.24 });
+        punchLight(world.jeep.x - 92, world.jeep.y - 20, 48, 0.50);
+        warmGlows.push({ x: world.jeep.x - 92, y: world.jeep.y - 20, r: 38, col: '255, 110, 55', a: 0.24 });
       }
 
       world.getPlacedGearList().forEach((g) => {
@@ -932,48 +960,47 @@
         if (!info) return;
         if (info.category === 'fire' && g.lit) {
           const flicker = 1 + Math.sin(this.time * 11 + g.x) * 0.04;
-          const r = (255 + (g.fuel || 50) * 1.2) * flicker;
-          punchLight(g.x, g.y - 16, r, 0.97);
+          const r = (240 + (g.fuel || 50) * 1.15) * flicker;
+          punchLight(g.x, g.y - 14, r, 0.97);
           warmGlows.push({
             x: g.x,
-            y: g.y - 16,
+            y: g.y - 14,
             r: r * 0.85,
             col: g.flameType === 'ocean' ? '80, 240, 210' : '255, 172, 82',
             a: 0.23
           });
         } else if (info.category === 'light') {
-          const r = info.lightRadius || 220;
-          punchLight(g.x, g.y - 32, r, 0.96);
-          warmGlows.push({ x: g.x, y: g.y - 32, r: r * 0.82, col: '255, 212, 125', a: 0.22 });
+          const r = info.lightRadius || 210;
+          punchLight(g.x, g.y - 26, r, 0.96);
+          warmGlows.push({ x: g.x, y: g.y - 26, r: r * 0.82, col: '255, 212, 125', a: 0.22 });
         } else if (info.category === 'shelter' && tint.alpha > 0.4) {
-          punchLight(g.x, g.y - 16, 95, 0.65);
-          warmGlows.push({ x: g.x, y: g.y - 16, r: 78, col: '255, 210, 125', a: 0.14 });
+          punchLight(g.x, g.y - 14, 86, 0.65);
+          warmGlows.push({ x: g.x, y: g.y - 14, r: 70, col: '255, 210, 125', a: 0.14 });
         }
       });
 
       if (world.npcVisit && world.npcVisit.active) {
-        punchLight(world.npcVisit.x, world.npcVisit.y, 225, 0.95);
-        warmGlows.push({ x: world.npcVisit.x, y: world.npcVisit.y, r: 180, col: '255, 180, 90', a: 0.22 });
+        punchLight(world.npcVisit.x, world.npcVisit.y, 210, 0.95);
+        warmGlows.push({ x: world.npcVisit.x, y: world.npcVisit.y, r: 170, col: '255, 180, 90', a: 0.22 });
       }
 
       world.wildlifeEntities.forEach((w) => {
-        if (w.id === 'firefly') punchLight(w.x, w.y - 16, 56, 0.74);
+        if (w.id === 'firefly') punchLight(w.x, w.y - 14, 52, 0.74);
       });
 
       lctx.restore();
 
       ctx.drawImage(this.lightCanvas, 0, 0, this.width, this.height);
 
-      // 오라이트 후레쉬 볼류메트릭 빛줄기
       if (!p.inJeep && p.flashlightOn && (p.flashlightBattery || 0) > 0 && tint.alpha > 0.25) {
-        const srcScr = this.worldToScreen(p.x + p.facing * 24, p.y - 60);
-        const beamR = hasTacLight ? 600 : 415;
+        const srcScr = this.worldToScreen(p.x + p.facing * 20, p.y - 46);
+        const beamR = hasTacLight ? 580 : 400;
         const spread = hasTacLight ? 0.50 : 0.38;
         const ang = p.aimAngle || 0;
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const bGrad = ctx.createRadialGradient(srcScr.x, srcScr.y, 6, srcScr.x, srcScr.y, beamR);
+        const bGrad = ctx.createRadialGradient(srcScr.x, srcScr.y, 5, srcScr.x, srcScr.y, beamR);
         bGrad.addColorStop(0, 'rgba(255, 250, 220, 0.24)');
         bGrad.addColorStop(0.6, 'rgba(245, 245, 225, 0.08)');
         bGrad.addColorStop(1, 'rgba(245, 245, 225, 0)');
@@ -1002,19 +1029,18 @@
         ctx.restore();
       }
 
-      // 어둠 속 멧돼지/곰 붉은 안광
       if (world.threat && world.threat.active && tint.alpha > 0.5) {
         const th = world.threat;
-        const eyeY = th.type === 'bear' ? th.y - 84 : th.y - 38;
-        const eyeX = th.x + (th.facing || 1) * (th.type === 'bear' ? 62 : 38);
+        const eyeY = th.type === 'bear' ? th.y - 66 : th.y - 32;
+        const eyeX = th.x + (th.facing || 1) * (th.type === 'bear' ? 48 : 30);
         const scr = this.worldToScreen(eyeX, eyeY);
         ctx.save();
         ctx.fillStyle = '#ff3824';
         ctx.shadowColor = '#ff3824';
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = 10;
         ctx.beginPath();
-        ctx.arc(scr.x - 4, scr.y, 3.5, 0, Math.PI * 2);
-        ctx.arc(scr.x + 4, scr.y, 3.5, 0, Math.PI * 2);
+        ctx.arc(scr.x - 3, scr.y, 3, 0, Math.PI * 2);
+        ctx.arc(scr.x + 3, scr.y, 3, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -1027,18 +1053,18 @@
       const p = world.state.player;
       const d = Math.hypot(world.jeep.x - p.x, world.jeep.y - p.y);
       const ang = Math.atan2(world.jeep.y - p.y, world.jeep.x - p.x);
-      const pScr = this.worldToScreen(p.x, p.y - 68);
+      const pScr = this.worldToScreen(p.x, p.y - 52);
 
-      const indX = pScr.x + Math.cos(ang) * 92;
-      const indY = pScr.y + Math.sin(ang) * 92;
+      const indX = pScr.x + Math.cos(ang) * 82;
+      const indY = pScr.y + Math.sin(ang) * 82;
 
       ctx.save();
       ctx.translate(indX, indY);
       ctx.fillStyle = world.threat.type === 'bear' ? 'rgba(255, 65, 65, 0.94)' : 'rgba(232, 176, 84, 0.90)';
       ctx.beginPath();
-      ctx.roundRect(-54, -15, 108, 28, 14);
+      ctx.roundRect(-50, -14, 100, 26, 13);
       ctx.fill();
-      ctx.font = 'bold 13px "Pretendard", sans-serif';
+      ctx.font = 'bold 12px "Pretendard", sans-serif';
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1046,26 +1072,42 @@
       ctx.restore();
     }
 
-    _drawWeatherScreenOverlay(ctx, world) {
+    _drawWeatherScreenOverlay(ctx) {
       ctx.save();
       for (const wp of this.weatherParticles) {
         if (wp.mode === 'rain') {
           ctx.strokeStyle = 'rgba(200, 224, 245, 0.50)';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.moveTo(wp.x, wp.y);
-          ctx.lineTo(wp.x - 5, wp.y + 20);
+          ctx.lineTo(wp.x - 4, wp.y + 18);
           ctx.stroke();
         } else if (wp.mode === 'snow') {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.fillRect(Math.round(wp.x), Math.round(wp.y), Math.round(3.5 * wp.spd), Math.round(3.5 * wp.spd));
+          ctx.fillRect(Math.round(wp.x), Math.round(wp.y), Math.round(3 * wp.spd), Math.round(3 * wp.spd));
         } else if (wp.mode === 'petal') {
           ctx.fillStyle = 'rgba(255, 205, 220, 0.82)';
-          ctx.fillRect(Math.round(wp.x), Math.round(wp.y), 5, 4);
+          ctx.fillRect(Math.round(wp.x), Math.round(wp.y), 4, 3);
         } else if (wp.mode === 'leaf') {
           ctx.fillStyle = 'rgba(222, 112, 46, 0.80)';
-          ctx.fillRect(Math.round(wp.x), Math.round(wp.y), 6, 4);
+          ctx.fillRect(Math.round(wp.x), Math.round(wp.y), 5, 3);
         }
+      }
+      ctx.restore();
+    }
+
+    _drawTouchPulses(ctx) {
+      if (!this.touchPulses.length) return;
+      ctx.save();
+      for (const tp of this.touchPulses) {
+        const prog = 1 - tp.life / tp.maxLife;
+        const r = 12 + prog * 28;
+        const alpha = (1 - prog) * 0.65;
+        ctx.strokeStyle = `rgba(255, 214, 112, ${alpha})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(tp.x, tp.y, r, 0, Math.PI * 2);
+        ctx.stroke();
       }
       ctx.restore();
     }

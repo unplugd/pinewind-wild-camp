@@ -1,5 +1,6 @@
 // ============================================================================
-// 솔바람 노지 (Pinewind Wild Camp) - DNF-Scale Input, Mobile Guard & Main Loop
+// 솔바람 노지 (Pinewind Wild Camp) - Input, Split-Screen Mobile Touch & Main Loop
+// 모바일 좌측 화면 = 터치 지점 기준 다이나믹 조이스틱 / 우측 화면 어디든 = 액션 버튼!
 // ============================================================================
 (function () {
   'use strict';
@@ -33,6 +34,9 @@
   }
 
   function setupInputs(canvas, world, renderer, ui, audio) {
+    // ========================================================================
+    // 1. 키보드 조작 (PC)
+    // ========================================================================
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
         return;
@@ -127,11 +131,12 @@
       NojiInput.keys[e.code] = false;
     });
 
-    window.addEventListener('blur', () => {
-      NojiInput.keys = {};
-    });
-
+    // ========================================================================
+    // 2. 마우스 조작 (PC 전용 · 터치는 아래 모바일 반반 분할 컨트롤러에서 전담!)
+    // ========================================================================
     canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
       if (world.placement.active) {
         world.placement.x = pt.x;
@@ -140,7 +145,7 @@
       const p = world.state.player;
       if (!p.inJeep) {
         const dx = pt.x - p.x;
-        const dy = pt.y - (p.y - 56);
+        const dy = pt.y - (p.y - 42);
         if (Math.hypot(dx, dy) > 10) {
           p.aimAngle = Math.atan2(dy, dx);
           if (p.flashlightOn && p.pose === 'stand') {
@@ -156,6 +161,8 @@
     });
 
     canvas.addEventListener('pointerdown', (e) => {
+      // 모바일 터치는 아래 touchstart 반반(좌: 다이나믹 조이스틱 / 우: 액션) 로직에서 처리
+      if (e.pointerType === 'touch') return;
       if (e.button === 2) return;
       if (world.icuState.active || world.weddingState.active) return;
       audio.init();
@@ -165,7 +172,7 @@
       const wy = pt.y;
       const p = world.state.player;
 
-      p.aimAngle = Math.atan2(wy - (p.y - 56), wx - p.x);
+      p.aimAngle = Math.atan2(wy - (p.y - 42), wx - p.x);
 
       // 1) 배치 확정
       if (world.placement.active) {
@@ -177,18 +184,18 @@
       }
 
       // 2) 내 지프 차량(🚙) 클릭
-      if (world.jeep && Math.hypot(world.jeep.x - wx, (world.jeep.y - 28) - wy) < 115) {
-        if (p.inJeep || Math.hypot(p.x - world.jeep.x, p.y - world.jeep.y) < 135) {
+      if (world.jeep && Math.hypot(world.jeep.x - wx, (world.jeep.y - 24) - wy) < 102) {
+        if (p.inJeep || Math.hypot(p.x - world.jeep.x, p.y - world.jeep.y) < 130) {
           world.interactJeep();
         } else {
-          world.movePlayerTo(world.jeep.x, world.jeep.y + 32, () => world.interactJeep());
+          world.movePlayerTo(world.jeep.x, world.jeep.y + 28, () => world.interactJeep());
         }
         ui.updateHUD();
         return;
       }
 
       // 3) 멧돼지 / 반달가슴곰 클릭
-      if (world.threat && world.threat.active && Math.hypot(world.threat.x - wx, (world.threat.y - 30) - wy) < 85) {
+      if (world.threat && world.threat.active && Math.hypot(world.threat.x - wx, (world.threat.y - 24) - wy) < 76) {
         if (world.threat.type === 'bear') {
           world.notify('🐻 곰은 도끼로 싸울 수 없습니다!! 구형 지프(🚙)로 도망치세요!!');
           world.movePlayerTo(world.jeep.x, world.jeep.y + 28, () => world.interactJeep());
@@ -211,45 +218,45 @@
         return;
       }
 
-      // 5) 동행 중인 서연이 또는 아이 하늘이 클릭!
-      if (world.seoyeonEntity && Math.hypot(world.seoyeonEntity.x - wx, (world.seoyeonEntity.y - 48) - wy) < 65) {
-        if (Math.hypot(p.x - world.seoyeonEntity.x, p.y - world.seoyeonEntity.y) < 115) {
+      // 5) 동행 중인 서연이 또는 아이 하늘이 클릭 (0.75배 스케일 히트박스)
+      if (world.seoyeonEntity && Math.hypot(world.seoyeonEntity.x - wx, (world.seoyeonEntity.y - 38) - wy) < 52) {
+        if (Math.hypot(p.x - world.seoyeonEntity.x, p.y - world.seoyeonEntity.y) < 110) {
           world.interactHeroine();
         } else {
-          world.movePlayerTo(world.seoyeonEntity.x - 48, world.seoyeonEntity.y + 6, () => world.interactHeroine());
+          world.movePlayerTo(world.seoyeonEntity.x - 42, world.seoyeonEntity.y + 6, () => world.interactHeroine());
         }
         return;
       }
-      if (world.childEntity && Math.hypot(world.childEntity.x - wx, (world.childEntity.y - 36) - wy) < 55) {
+      if (world.childEntity && Math.hypot(world.childEntity.x - wx, (world.childEntity.y - 28) - wy) < 44) {
         ui.openModal('heroine');
         return;
       }
 
       // 6) 원거리 이웃 캠퍼 NPC 클릭
-      if (world.npcVisit && world.npcVisit.active && Math.hypot(world.npcVisit.x - wx, (world.npcVisit.y - 24) - wy) < 105) {
-        if (Math.hypot(p.x - world.npcVisit.x, p.y - world.npcVisit.y) < 135) {
+      if (world.npcVisit && world.npcVisit.active && Math.hypot(world.npcVisit.x - wx, (world.npcVisit.y - 22) - wy) < 95) {
+        if (Math.hypot(p.x - world.npcVisit.x, p.y - world.npcVisit.y) < 130) {
           world.interactNPC();
         } else {
-          world.movePlayerTo(world.npcVisit.x + 52, world.npcVisit.y + 10, () => world.interactNPC());
+          world.movePlayerTo(world.npcVisit.x + 44, world.npcVisit.y + 8, () => world.interactNPC());
         }
         return;
       }
 
       // 7) 클린 캠핑 흔적 클릭
-      const cleanHit = world.cleanNodes.find((c) => Math.hypot(c.x - wx, c.y - wy) < 46);
+      const cleanHit = world.cleanNodes.find((c) => Math.hypot(c.x - wx, c.y - wy) < 40);
       if (cleanHit) {
         world.movePlayerTo(cleanHit.x, cleanHit.y, () => world.cleanSiteNode(cleanHit.uid));
         return;
       }
 
       // 8) 야생동물 클릭
-      const wildHit = world.wildlifeEntities.find((w) => Math.hypot(w.x - wx, (w.y - 12) - wy) < 55);
+      const wildHit = world.wildlifeEntities.find((w) => Math.hypot(w.x - wx, (w.y - 10) - wy) < 46);
       if (wildHit) {
-        if (Math.hypot(p.x - wildHit.x, p.y - wildHit.y) < 120) {
+        if (Math.hypot(p.x - wildHit.x, p.y - wildHit.y) < 115) {
           world.observeWildlife(wildHit.uid);
         } else {
           const ang = Math.atan2(p.y - wildHit.y, p.x - wildHit.x);
-          world.movePlayerTo(wildHit.x + Math.cos(ang) * 75, wildHit.y + Math.sin(ang) * 75, () => {
+          world.movePlayerTo(wildHit.x + Math.cos(ang) * 70, wildHit.y + Math.sin(ang) * 70, () => {
             world.observeWildlife(wildHit.uid);
           });
         }
@@ -257,7 +264,7 @@
       }
 
       // 9) 채집물 클릭
-      const forageHit = world.forageNodes.find((f) => Math.hypot(f.x - wx, f.y - wy) < 46);
+      const forageHit = world.forageNodes.find((f) => Math.hypot(f.x - wx, f.y - wy) < 40);
       if (forageHit) {
         world.movePlayerTo(forageHit.x, forageHit.y, () => world.collectForage(forageHit.uid));
         return;
@@ -267,20 +274,20 @@
       const gearHit = world.getPlacedGearList().find((g) => {
         const info = world.getGearInfo(g.gearId);
         if (!info || info.category === 'tarp') return false;
-        return Math.hypot(g.x - wx, (g.y - 20) - wy) < Math.max(42, info.radius + 14);
+        return Math.hypot(g.x - wx, (g.y - 18) - wy) < Math.max(36, info.radius + 10);
       });
       if (gearHit) {
         const d = Math.hypot(p.x - gearHit.x, p.y - gearHit.y);
-        if (d < 105) world.interactPlacedGear(gearHit.uid);
-        else world.movePlayerTo(gearHit.x, gearHit.y + 28, () => world.interactPlacedGear(gearHit.uid));
+        if (d < 100) world.interactPlacedGear(gearHit.uid);
+        else world.movePlayerTo(gearHit.x, gearHit.y + 24, () => world.interactPlacedGear(gearHit.uid));
         return;
       }
 
       // 11) 나무 클릭 -> 원목 벌목
-      const treeHit = world.trees.find((t) => Math.hypot(t.x - wx, (t.y - 34) - wy) < 52);
+      const treeHit = world.trees.find((t) => Math.hypot(t.x - wx, (t.y - 28) - wy) < 46);
       if (treeHit) {
-        const side = p.x < treeHit.x ? -48 : 48;
-        world.movePlayerTo(treeHit.x + side, treeHit.y + 12, () => world.startChopTree(treeHit));
+        const side = p.x < treeHit.x ? -42 : 42;
+        world.movePlayerTo(treeHit.x + side, treeHit.y + 10, () => world.startChopTree(treeHit));
         return;
       }
 
@@ -295,10 +302,154 @@
       world.movePlayerTo(wx, wy);
     });
 
+    // ========================================================================
+    // 3. 모바일 화면 반반(50:50) 분할 터치 컨트롤러!
+    //    - 왼쪽 절반 터치: 엄지손가락이 닿은 바로 그 지점이 조이스틱 시작점(이동 원점)!
+    //    - 오른쪽 절반 터치: 아무 곳이나 터치하면 즉시 액션(상호작용/도끼/낚시/탑승)!
+    //    - 멀티터치 지원: 왼손 엄지로 이동하면서 오른손 엄지로 동시에 액션 가능!
+    // ========================================================================
+    const joyZone = document.getElementById('joystick-zone');
+    const joyStick = document.getElementById('joystick-knob');
+    let joyTouchId = null;
+    let joyOriginX = 0;
+    let joyOriginY = 0;
+    const JOY_MAX_R = 44;
+
+    const clearJoystick = () => {
+      joyTouchId = null;
+      NojiInput.joyX = 0;
+      NojiInput.joyY = 0;
+      if (joyZone) joyZone.classList.remove('active');
+      if (joyStick) joyStick.style.transform = 'translate(0px, 0px)';
+    };
+
+    window.addEventListener('blur', () => {
+      NojiInput.keys = {};
+      clearJoystick();
+    });
+
     canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      if (window.NojiTitleScene && window.NojiTitleScene.active) return;
+      if (world.icuState.active || world.weddingState.active || ui.activeModal) return;
+      audio.init();
+
+      // 장비 피칭/배치 모드일 때는 터치한 지점에 바로 장비 설치
+      if (world.placement.active) {
+        const t0 = e.changedTouches && e.changedTouches[0];
+        if (t0) {
+          const pt = renderer.screenToWorld(t0.clientX, t0.clientY);
+          world.placement.x = pt.x;
+          world.placement.y = pt.y;
+          world.confirmPlacement();
+          ui.updateHUD();
+        }
+        return;
+      }
+
+      const midX = window.innerWidth * 0.5;
+      const changed = e.changedTouches || [];
+
+      for (let i = 0; i < changed.length; i++) {
+        const t = changed[i];
+        if (t.clientX < midX) {
+          // 왼쪽 화면 절반: 엄지손가락이 닿은 위치를 이동 조이스틱의 시작점으로 설정!
+          if (joyTouchId === null) {
+            joyTouchId = t.identifier;
+            joyOriginX = t.clientX;
+            joyOriginY = t.clientY;
+            world.state.player.targetX = null;
+            world.state.player.targetY = null;
+            NojiInput.joyX = 0;
+            NojiInput.joyY = 0;
+
+            if (joyZone && joyStick) {
+              joyZone.style.left = `${joyOriginX}px`;
+              joyZone.style.top = `${joyOriginY}px`;
+              joyStick.style.transform = 'translate(0px, 0px)';
+              joyZone.classList.add('active');
+            }
+          }
+        } else {
+          // 오른쪽 화면 절반: 아무 곳이나 터치하면 즉시 액션 버튼 동작!
+          renderer.spawnTouchFeedback(t.clientX, t.clientY);
+          world.interactNearest();
+          ui.updateHUD();
+        }
+      }
     }, { passive: false });
 
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (world.placement.active) {
+        const t0 = e.changedTouches && e.changedTouches[0];
+        if (t0) {
+          const pt = renderer.screenToWorld(t0.clientX, t0.clientY);
+          world.placement.x = pt.x;
+          world.placement.y = pt.y;
+        }
+        return;
+      }
+
+      if (joyTouchId === null) return;
+      const touches = e.touches || [];
+      for (let i = 0; i < touches.length; i++) {
+        const t = touches[i];
+        if (t.identifier === joyTouchId) {
+          const dx = t.clientX - joyOriginX;
+          const dy = t.clientY - joyOriginY;
+          const d = Math.hypot(dx, dy);
+
+          if (d < 4) {
+            NojiInput.joyX = 0;
+            NojiInput.joyY = 0;
+            if (joyStick) joyStick.style.transform = 'translate(0px, 0px)';
+          } else {
+            const clamped = Math.min(JOY_MAX_R, d);
+            const ang = Math.atan2(dy, dx);
+            const kx = Math.cos(ang) * clamped;
+            const ky = Math.sin(ang) * clamped;
+            if (joyStick) joyStick.style.transform = `translate(${kx}px, ${ky}px)`;
+            NojiInput.joyX = kx / JOY_MAX_R;
+            NojiInput.joyY = ky / JOY_MAX_R;
+
+            // 모바일 야간 이동 시 후레쉬 방향도 이동 방향으로 자연스럽게 회전
+            if (d > 8 && !world.state.player.inJeep) {
+              world.state.player.aimAngle = ang;
+            }
+          }
+          break;
+        }
+      }
+    }, { passive: false });
+
+    const handleTouchEnd = (e) => {
+      if (joyTouchId === null) return;
+      const changed = e.changedTouches || [];
+      for (let i = 0; i < changed.length; i++) {
+        if (changed[i].identifier === joyTouchId) {
+          clearJoystick();
+          return;
+        }
+      }
+      // 안전망: 활성 터치 목록에 더 이상 joyTouchId가 없으면 해제
+      const remaining = e.touches || [];
+      let stillDown = false;
+      for (let i = 0; i < remaining.length; i++) {
+        if (remaining[i].identifier === joyTouchId) {
+          stillDown = true;
+          break;
+        }
+      }
+      if (!stillDown) clearJoystick();
+    };
+
+    canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
+    window.addEventListener('touchend', handleTouchEnd);
+    window.addEventListener('touchcancel', handleTouchEnd);
+
+    // PC 우클릭 장비 회수 / 배치 취소
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       if (e.pointerType === 'touch' || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && e.button !== 2)) {
@@ -313,10 +464,10 @@
       const gearList = world.getPlacedGearList();
       const hit = gearList.find((g) => {
         const info = world.getGearInfo(g.gearId);
-        return info && info.category !== 'tarp' && Math.hypot(g.x - pt.x, (g.y - 20) - pt.y) < 56;
+        return info && info.category !== 'tarp' && Math.hypot(g.x - pt.x, (g.y - 18) - pt.y) < 48;
       }) || gearList.find((g) => {
         const info = world.getGearInfo(g.gearId);
-        return info && info.category === 'tarp' && Math.hypot(g.x - pt.x, g.y - pt.y) < 85;
+        return info && info.category === 'tarp' && Math.hypot(g.x - pt.x, g.y - pt.y) < 78;
       });
       if (hit) {
         world.removePlacedGear(hit.uid);
@@ -324,57 +475,9 @@
       }
     });
 
-    // 트랙패드 Ctrl+휠 브라우저 자체 줌만 방지 (인게임 확대/축소 기능 완전히 제거됨!)
     window.addEventListener('wheel', (e) => {
       if (e.ctrlKey) e.preventDefault();
     }, { passive: false });
-
-    const joyZone = document.getElementById('joystick-zone');
-    const joyStick = document.getElementById('joystick-knob');
-    if (joyZone && joyStick) {
-      let activeId = null;
-      let centerX = 0;
-      let centerY = 0;
-
-      joyZone.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-      }, { passive: false });
-
-      joyZone.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        audio.init();
-        activeId = e.pointerId;
-        joyZone.setPointerCapture(activeId);
-        const rect = joyZone.getBoundingClientRect();
-        centerX = rect.left + rect.width / 2;
-        centerY = rect.top + rect.height / 2;
-      });
-
-      joyZone.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== activeId) return;
-        const dx = e.clientX - centerX;
-        const dy = e.clientY - centerY;
-        const maxR = 34;
-        const d = Math.hypot(dx, dy);
-        const clamped = Math.min(maxR, d);
-        const ang = Math.atan2(dy, dx);
-        const kx = Math.cos(ang) * clamped;
-        const ky = Math.sin(ang) * clamped;
-        joyStick.style.transform = `translate(${kx}px, ${ky}px)`;
-        NojiInput.joyX = kx / maxR;
-        NojiInput.joyY = ky / maxR;
-      });
-
-      const resetJoy = (e) => {
-        if (e.pointerId !== activeId) return;
-        activeId = null;
-        joyStick.style.transform = 'translate(0px, 0px)';
-        NojiInput.joyX = 0;
-        NojiInput.joyY = 0;
-      };
-      joyZone.addEventListener('pointerup', resetJoy);
-      joyZone.addEventListener('pointercancel', resetJoy);
-    }
   }
 
   function setupMobileTouchGuards() {
@@ -458,7 +561,7 @@
     world.load();
     renderer.attach(canvas);
     renderer.cam.x = world.state.player.x;
-    renderer.cam.y = world.state.player.y - 42;
+    renderer.cam.y = world.state.player.y - 34;
     ui.init(world, renderer, audio);
     setupMobileTouchGuards();
     setupInputs(canvas, world, renderer, ui, audio);
