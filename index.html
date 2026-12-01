@@ -62,6 +62,22 @@
     </div>
   </div>
 
+  <!-- 절경 전망대(Scenic Viewpoint) 풀스크린 와이드 파노라마 & 35mm 필름 카메라 오버레이 -->
+  <div id="vista-overlay" class="hidden">
+    <div class="icu-card vista-card">
+      <div class="vista-header-badge">🏞️ 노지 비경 전망대 · 35mm 뷰파인더</div>
+      <div class="icu-canvas-frame vista-frame">
+        <canvas id="vista-canvas" width="480" height="260"></canvas>
+      </div>
+      <h2 id="vista-title">홍천 강변 굽이 절벽 전망대</h2>
+      <p id="vista-desc" class="wedding-desc">발아래 에메랄드빛 강물과 산그리메가 펼쳐집니다.</p>
+      <div class="vista-btn-row">
+        <button id="btn-vista-photo" class="btn-primary-large">📷 35mm 필름 기념사진 촬영</button>
+        <button id="btn-vista-close" class="btn-small">🌲 박지로 돌아가기</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 상단 HUD -->
   <header id="top-hud">
     <div class="hud-box hud-left">
@@ -174,8 +190,9 @@
       <button class="dock-btn" data-modal="gear">⛺ 기어·스킨 [3]</button>
       <button class="dock-btn" data-modal="map">🗺️ 전국 노지 [4]</button>
       <button class="dock-btn" data-modal="stars">🌌 별자리 [5]</button>
-      <button class="dock-btn" data-modal="compendium">📖 일지·도감 [6]</button>
+      <button class="dock-btn" data-modal="compendium">📖 일지·사진 [6]</button>
       <button class="dock-btn dock-btn-heart" data-modal="heroine">💕 인연·가족 [7]</button>
+      <button class="dock-btn" data-modal="radio">📻 라디오·탐지 [8]</button>
     </div>
   </nav>
 

@@ -21,9 +21,11 @@
       this.starAnimFrame = null;
       this.icuAnimFrame = null;
       this.weddingAnimFrame = null;
+      this.vistaAnimFrame = null;
       this.shootingStars = [];
       this.lastNpcReply = '';
       this.lastHeroineReply = '';
+      this.lastRadioBroadcast = '다이얼 버튼을 눌러 주파수를 맞추면 실시간 방송이 수신됩니다.';
     }
 
     init(world, renderer, audio) {
@@ -39,6 +41,10 @@
       };
       world.onICU = (cause) => this.openICUScene(cause);
       world.onWedding = () => this.openWeddingScene();
+      world.onOpenVista = () => this.openVistaScene();
+      world.onOpenTreasure = () => this.openModal('treasure');
+      world.onOpenUFO = () => this.openModal('ufo');
+      world.onOpenSpirit = () => this.openModal('spirit');
       world.onOpenNPC = () => {
         this.lastNpcReply = '';
         this.openModal('npc');
@@ -104,6 +110,23 @@
         this.audio.init();
         this.closeWeddingScene();
         this.openModal('heroine');
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-vista-photo')?.addEventListener('click', () => {
+        this.audio.init();
+        const frame = document.querySelector('.vista-frame');
+        if (frame) {
+          frame.classList.add('shutter-flash');
+          setTimeout(() => frame.classList.remove('shutter-flash'), 160);
+        }
+        this.world.takeVistaPhoto();
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-vista-close')?.addEventListener('click', () => {
+        this.audio.init();
+        this.closeVistaScene();
         this.updateHUD();
       });
 
@@ -280,6 +303,53 @@
     }
 
     // ========================================================================
+    // 시네마틱 3: 절경 전망대(Scenic Viewpoint) 풀스크린 와이드 파노라마 & 사진첩 뷰어
+    // ========================================================================
+    openVistaScene(overridePhoto) {
+      this.closeModal();
+      const overlay = document.getElementById('vista-overlay');
+      const canvas = document.getElementById('vista-canvas');
+      const titleEl = document.getElementById('vista-title');
+      const descEl = document.getElementById('vista-desc');
+      const photoBtn = document.getElementById('btn-vista-photo');
+      if (!overlay || !canvas) return;
+
+      overlay.classList.remove('hidden');
+      this.world.vistaState.active = true;
+
+      if (overridePhoto) {
+        if (titleEl) titleEl.textContent = `🎞️ [필름 사진첩] ${overridePhoto.title}`;
+        if (descEl) {
+          descEl.textContent = `${overridePhoto.season} ${overridePhoto.day}일차 (${overridePhoto.timeStr}) · ${overridePhoto.spotName}에서 촬영한 소중한 노지 기록입니다.`;
+        }
+        photoBtn?.classList.add('hidden');
+      } else {
+        const vp = this.world.viewpoint || { title: this.world.getCurrentSpot().name, vistaDesc: '' };
+        if (titleEl) titleEl.textContent = `🏞️ ${vp.title}`;
+        if (descEl) descEl.textContent = vp.vistaDesc;
+        photoBtn?.classList.remove('hidden');
+      }
+
+      const start = performance.now();
+      const renderLoop = (now) => {
+        if (!this.world.vistaState.active) return;
+        const elapsed = (now - start) / 1000;
+        if (window.NojiSprites) window.NojiSprites.drawScenicVista(canvas, this.world, elapsed, overridePhoto || null);
+        this.vistaAnimFrame = requestAnimationFrame(renderLoop);
+      };
+      this.vistaAnimFrame = requestAnimationFrame(renderLoop);
+    }
+
+    closeVistaScene() {
+      this.world.closeScenicVista();
+      if (this.vistaAnimFrame) {
+        cancelAnimationFrame(this.vistaAnimFrame);
+        this.vistaAnimFrame = null;
+      }
+      document.getElementById('vista-overlay')?.classList.add('hidden');
+    }
+
+    // ========================================================================
     // 상단 HUD & 컨텍스트 업데이트
     // ========================================================================
     updateHUD() {
@@ -388,12 +458,24 @@
 
       if (p.inJeep) {
         label = '🚙 지프에서 내리기 [Space]';
-      } else if (w.jeep && d(p, w.jeep) < 135) {
-        label = w.threat ? '🚙 지프 문 잠그고 긴급 대피!! [Space]' : '🚙 지프 탑승 & 후레쉬 충전 [Space]';
+      } else if (w.threat && w.jeep && d(p, w.jeep) < 140) {
+        label = '🚙 지프 문 잠그고 긴급 대피!! [Space]';
       } else if (w.threat && w.threat.active && d(p, w.threat) < 165) {
         label = w.threat.type === 'bear' ? '⚠️ 곰은 도끼 불가! 지프(🚙)로 뛰세요!' : '🪓 도끼로 멧돼지 공격! [Space]';
       } else if (w.fishing.active) {
-        label = w.fishing.phase === 'bite' ? '🎣 지금 챔질하기! [Space]' : '🎣 낚싯대 거두기 [Space]';
+        label = w.fishing.phase === 'bite' ? '🎯 황금 구간 맞춰 챔질!! [Space]' : '🎣 낚싯대 거두기 [Space]';
+      } else if (w.ufoEvent && w.ufoEvent.active && Math.hypot(p.x - w.ufoEvent.alienX, p.y - w.ufoEvent.alienY) < 130) {
+        label = '👽 불시착 외계인 캠퍼 도와주기 [Space]';
+      } else if (w.spiritEvent && w.spiritEvent.active && d(p, w.spiritEvent) < 135) {
+        label = '🌫️ 물안개 산신령 질문에 답하기 [Space]';
+      } else if (w.strayDogEvent && w.strayDogEvent.active && d(p, w.strayDogEvent) < 120) {
+        label = '🐕 배고픈 강아지 [초코] 입양하기 [Space]';
+      } else if (w.treasureSpot && w.treasureSpot.active && d(p, w.treasureSpot) < 105) {
+        label = '💎 수상한 발견물 열어보기!! [Space]';
+      } else if (w.viewpoint && d(p, w.viewpoint) < 125) {
+        label = '🏞️ 절경 전망대 뷰 감상 & 촬영 [Space]';
+      } else if (w.jeep && d(p, w.jeep) < 130) {
+        label = '🚙 지프 탑승 & 후레쉬 충전 [Space]';
       } else if (w.seoyeonEntity && d(p, w.seoyeonEntity) < 105) {
         label = w.state.family.married ? '💕 아내 서연 & 가족 미션 보기 [Space]' : '💛 한서연과 대화·동행하기 [Space]';
       } else if (w.npcVisit && w.npcVisit.active && d(p, w.npcVisit) < 140) {
@@ -487,8 +569,24 @@
           this._renderHeroineModal(bodyEl);
           break;
         case 'compendium':
-          titleEl.textContent = '📖 야영 일지 & 자연 도감';
+          titleEl.textContent = '📖 야영 일지 · 필름 사진첩 · 자연 도감';
           this._renderCompendiumModal(bodyEl);
+          break;
+        case 'radio':
+          titleEl.textContent = '📻 소니 단파 라디오 · 통기타 · 금속탐지기';
+          this._renderRadioModal(bodyEl);
+          break;
+        case 'treasure':
+          titleEl.textContent = '💎 노지 희귀 분실물·보물 발견!!';
+          this._renderTreasureModal(bodyEl);
+          break;
+        case 'ufo':
+          titleEl.textContent = '🛸 한밤중 불시착한 외계인 백패커와의 조우';
+          this._renderUFOModal(bodyEl);
+          break;
+        case 'spirit':
+          titleEl.textContent = '🌫️ 새벽 물안개 산신령의 시험';
+          this._renderSpiritModal(bodyEl);
           break;
         case 'npc':
           titleEl.textContent = '🏕️ 이웃 노지 캠퍼와의 만남';
@@ -1309,6 +1407,8 @@
       el.innerHTML = `
         <div class="tabs-row">
           <button class="tab-btn ${this.compendiumTab === 'journal' ? 'active' : ''}" data-ctab="journal">📓 야영 일기</button>
+          <button class="tab-btn ${this.compendiumTab === 'photos' ? 'active' : ''}" data-ctab="photos">📸 필름 사진첩 (${(this.world.state.photoAlbum || []).length})</button>
+          <button class="tab-btn ${this.compendiumTab === 'treasures' ? 'active' : ''}" data-ctab="treasures">💎 희귀보물 (${Object.keys(this.world.state.treasuresFound || {}).length}/${window.NojiData.TREASURES.length})</button>
           <button class="tab-btn ${this.compendiumTab === 'recipes' ? 'active' : ''}" data-ctab="recipes">🍳 요리 (${Object.keys(comp.recipes).length}/${window.NojiData.RECIPES.length})</button>
           <button class="tab-btn ${this.compendiumTab === 'fish' ? 'active' : ''}" data-ctab="fish">🐟 어종 (${Object.keys(comp.fish).length}/${fishIds.length})</button>
           <button class="tab-btn ${this.compendiumTab === 'wildlife' ? 'active' : ''}" data-ctab="wildlife">🦌 동물 (${Object.keys(comp.wildlife).length}/${wildIds.length})</button>
@@ -1410,6 +1510,42 @@
             </div>
           `;
         }).join('')}</div>`;
+      } else if (this.compendiumTab === 'photos') {
+        const album = this.world.state.photoAlbum || [];
+        body.innerHTML = album.length === 0
+          ? `<p class="helper-note">📸 아직 촬영한 35mm 필름 사진이 없습니다. 각 노지 맵 동북쪽·해변의 <strong>[🏞️ 절경 전망대]</strong>로 걸어가 멋진 풍경을 찍어보세요!</p>`
+          : `<div class="card-list">${album.map((ph, idx) => `
+              <div class="card-item ready">
+                <div class="card-icon">🎞️</div>
+                <div class="card-main">
+                  <div class="card-title">${escHtml(ph.title)} <span class="badge-new">${escHtml(ph.season)} ${ph.day}일차 ${escHtml(ph.timeStr)}</span></div>
+                  <div class="card-desc">${escHtml(ph.spotName)}${ph.withSeoyeon ? ' · 💕서연 동행' : ''}${ph.withChild ? ' · 🌱하늘이' : ''}${ph.withDog ? ' · 🐕초코' : ''}</div>
+                </div>
+                <button class="btn-small btn-warm" data-view-photo="${idx}">🖼️ 인화 보기</button>
+              </div>
+            `).join('')}</div>`;
+
+        body.querySelectorAll('[data-view-photo]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-view-photo'));
+            const ph = album[idx];
+            if (ph) this.openVistaScene(ph);
+          });
+        });
+      } else if (this.compendiumTab === 'treasures') {
+        const tf = this.world.state.treasuresFound || {};
+        body.innerHTML = `<div class="card-list">${window.NojiData.TREASURES.map((tr) => {
+          const cnt = tf[tr.id] || 0;
+          return `
+            <div class="card-item ${cnt ? 'ready' : 'locked-card'}">
+              <div class="card-icon">${cnt ? tr.icon : '❔'}</div>
+              <div class="card-main">
+                <div class="card-title">${cnt ? escHtml(tr.name) : '미발견 노지 전설 분실물'} ${cnt ? `<span class="badge-qty">${cnt}회 발견</span>` : ''}</div>
+                <div class="card-desc">${cnt ? escHtml(tr.headline) : '단파 라디오 96.3MHz, 반려견 초코의 후각, 또는 마인랩 금속탐지기로 수풀을 수색해보세요!'}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}</div>`;
       } else if (this.compendiumTab === 'mastery') {
         body.innerHTML = `<div class="card-list">${window.NojiData.MASTERIES.map((m) => {
           const lv = this.world.getMasteryLevel(m.id);
@@ -1427,26 +1563,228 @@
       }
     }
 
+    // ========================================================================
+    // 📻 소니 단파 라디오 · 마틴 통기타 · 마인랩 금속탐지기 통합 모달
+    // ========================================================================
+    _renderRadioModal(el) {
+      const hasDet = Boolean(this.world.state.ownedGear.metal_detector);
+      const read = this.world.getDetectorReading();
+
+      el.innerHTML = `
+        <div class="npc-dialog-card" style="margin-bottom:14px;">
+          <div class="npc-avatar">📻</div>
+          <div class="npc-speech-wrap">
+            <div class="npc-name-row">
+              <strong>소니 ICF-5900 스카이센서 단파 수신기</strong>
+              <span class="badge-new">ON AIR</span>
+            </div>
+            <p class="npc-bubble">${escHtml(this.lastRadioBroadcast)}</p>
+          </div>
+        </div>
+
+        <h4 class="sub-heading">🎚️ 주파수 다이얼 선국 (분실물 힌트 · 기상 예보 · 심우주 외계 신호!)</h4>
+        <div class="action-grid">
+          ${window.NojiData.RADIO_CHANNELS.map((ch) => `
+            <button class="btn-action-card" data-tune="${ch.id}">
+              <strong>${ch.icon} ${escHtml(ch.freq)} — ${escHtml(ch.name)}</strong>
+              <span>${escHtml(ch.desc)}</span>
+            </button>
+          `).join('')}
+        </div>
+
+        <h4 class="sub-heading">🎸 감성 캠핑 액티비티 & 보물 레이더</h4>
+        <div class="action-grid">
+          <button class="btn-action-card" id="btn-play-guitar">
+            <strong>🎸 마틴 백패커 통기타 코드 연주하기</strong>
+            <span>모닥불 앞에서 어쿠스틱 기타를 연주해 평온·서연 호감도를 높이고 반딧불이를 부릅니다!</span>
+          </button>
+          <button class="btn-action-card" id="btn-toggle-detector" style="${this.world.detectorOn ? 'border-color:#ffd43b;background:rgba(255,212,59,0.18);' : ''}">
+            <strong>📡 마인랩 금속탐지기 ${this.world.detectorOn ? 'ON (스캔 중!)' : 'OFF'}</strong>
+            <span>${hasDet
+              ? (read.active ? `현재 탐지 거리: 약 ${read.meters}m (${read.dirLabel}) — 걸어가면 비프음이 빨라집니다!` : '신호 대기 중')
+              : '🔒 [⛺ 기어·스킨] 상점에서 36P로 구매하면 RTX 5090·금반지·지갑을 정밀 추적합니다!'}</span>
+          </button>
+          <button class="btn-action-card" id="btn-walk-vista">
+            <strong>🏞️ 현재 노지의 [절경 전망대]로 산책 출발하기</strong>
+            <span>${escHtml(this.world.viewpoint?.title || '비경 전망대')}까지 자동으로 걸어가 멋진 뷰를 감상합니다!</span>
+          </button>
+        </div>
+      `;
+
+      el.querySelectorAll('[data-tune]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.getAttribute('data-tune');
+          this.lastRadioBroadcast = this.world.tuneRadio(cid);
+          this.renderModalContent();
+          this.updateHUD();
+        });
+      });
+
+      el.querySelector('#btn-play-guitar')?.addEventListener('click', () => {
+        this.world.strumCampGuitar();
+        this.closeModal();
+        this.updateHUD();
+      });
+
+      el.querySelector('#btn-toggle-detector')?.addEventListener('click', () => {
+        this.world.toggleMetalDetector();
+        this.renderModalContent();
+        this.updateHUD();
+      });
+
+      el.querySelector('#btn-walk-vista')?.addEventListener('click', () => {
+        if (this.world.viewpoint) {
+          this.closeModal();
+          this.world.movePlayerTo(this.world.viewpoint.x, this.world.viewpoint.y + 12, () => this.world.openScenicVista());
+        }
+      });
+    }
+
+    // ========================================================================
+    // 💎 초희귀 분실물 (RTX 5090 · 돈지갑 · 24K 금반지 · 산삼 · 운석) 양심 선택 모달!
+    // ========================================================================
+    _renderTreasureModal(el) {
+      const tr = this.world.pendingTreasure || window.NojiData.TREASURES[0];
+      el.innerHTML = `
+        <div class="npc-dialog-card">
+          <div class="npc-avatar">${tr.icon}</div>
+          <div class="npc-speech-wrap">
+            <div class="npc-name-row">
+              <strong>${escHtml(tr.name)}</strong>
+              <span class="badge-new">초희귀 발견!!</span>
+            </div>
+            <p class="npc-bubble" style="margin-bottom:6px;font-weight:700;color:#ffe066;">${escHtml(tr.headline)}</p>
+            <p class="npc-bubble">${escHtml(tr.desc)}</p>
+          </div>
+        </div>
+
+        <div class="action-grid" style="margin-top:16px;">
+          <button class="btn-action-card" id="btn-tr-honest" style="border-color:#8ce99a;background:rgba(139,201,138,0.16);">
+            <strong>${escHtml(tr.optionHonest.label)}</strong>
+            <span>${escHtml(tr.optionHonest.sub)}</span>
+          </button>
+          <button class="btn-action-card" id="btn-tr-keep" style="border-color:#ffd43b;background:rgba(255,212,59,0.16);">
+            <strong>${escHtml(tr.optionKeep.label)}</strong>
+            <span>${escHtml(tr.optionKeep.sub)}</span>
+          </button>
+        </div>
+      `;
+
+      el.querySelector('#btn-tr-honest')?.addEventListener('click', () => {
+        this.world.resolveTreasureChoice('honest');
+        this.closeModal();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-tr-keep')?.addEventListener('click', () => {
+        this.world.resolveTreasureChoice('keep');
+        this.closeModal();
+        this.updateHUD();
+      });
+    }
+
+    // ========================================================================
+    // 🛸 불시착 외계인 백패커 & 🌫️ 물안개 산신령 금도끼·은도끼 모달!
+    // ========================================================================
+    _renderUFOModal(el) {
+      const inv = this.world.state.inventory;
+      el.innerHTML = `
+        <div class="npc-dialog-card">
+          <div class="npc-avatar">👽</div>
+          <div class="npc-speech-wrap">
+            <div class="npc-name-row">
+              <strong>제타 성운에서 온 길 잃은 외계인 백패커</strong>
+              <span class="badge-new">UFO 불시착!</span>
+            </div>
+            <p class="npc-bubble">“삐리리... 은하계 외곽 차박 스팟을 찾다가 항법장치 오류로 지구 강원도에 불시착했다... 지구 밤공기 너무 시렵다... 따뜻한 불이나 지구 캠핑 음식을 조금 나눠줄 수 있나...?”</p>
+          </div>
+        </div>
+
+        <div class="action-grid" style="margin-top:16px;">
+          <button class="btn-action-card" id="btn-ufo-ramen" style="border-color:#38d9a9;background:rgba(56,217,169,0.16);">
+            <strong>🍜 뜨끈한 티탄코펠 노지 라면 끓여 대접하기 ${(inv.ramen_pack || 0) > 0 ? `(보유 ${inv.ramen_pack})` : '(모닥불 온기로 대체 가능)'}</strong>
+            <span>보답 선물: [반중력 플라즈마 오브 랜턴] + [제타 성운 UFO 텐트 스킨] + [+85P]!</span>
+          </button>
+          <button class="btn-action-card" id="btn-ufo-smore">
+            <strong>🍡 모닥불 골든 마시멜로 스모어 & 장작불 온기 나눠주기</strong>
+            <span>보답 선물: [반중력 플라즈마 오브 랜턴] + [제타 성운 UFO 텐트 스킨] + 후레쉬 완충!</span>
+          </button>
+        </div>
+      `;
+
+      el.querySelector('#btn-ufo-ramen')?.addEventListener('click', () => {
+        this.world.resolveAlienAction('ramen');
+        this.closeModal();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-ufo-smore')?.addEventListener('click', () => {
+        this.world.resolveAlienAction('smore');
+        this.closeModal();
+        this.updateHUD();
+      });
+    }
+
+    _renderSpiritModal(el) {
+      el.innerHTML = `
+        <div class="npc-dialog-card">
+          <div class="npc-avatar">🌫️</div>
+          <div class="npc-speech-wrap">
+            <div class="npc-name-row">
+              <strong>물안개 속 백발 산신령</strong>
+              <span class="badge-new">전설 이벤트</span>
+            </div>
+            <p class="npc-bubble">“허허허... 이른 새벽 물안개를 헤치고 노지를 찾은 캠퍼여. 방금 물가에 빠뜨린 도끼가 이 번쩍이는 <strong>금도끼</strong>더냐, 아니면 이 <strong>은도끼</strong>더냐?”</p>
+          </div>
+        </div>
+
+        <div class="action-grid" style="margin-top:16px;">
+          <button class="btn-action-card" id="btn-spirit-honest" style="border-color:#8ce99a;background:rgba(139,201,138,0.16);">
+            <strong>🪓 “아닙니다 산신령님, 제 도끼는 손때 묻은 평범한 쇠도끼입니다.”</strong>
+            <span>정직한 캠퍼의 대답!</span>
+          </button>
+          <button class="btn-action-card" id="btn-spirit-greedy">
+            <strong>✨ “맞습니다!! 그 번쩍번쩍한 순금 도끼랑 은도끼 둘 다 제 겁니다!!”</strong>
+            <span>한탕 욕심 부려보기 (?!)</span>
+          </button>
+        </div>
+      `;
+
+      el.querySelector('#btn-spirit-honest')?.addEventListener('click', () => {
+        this.world.resolveSpiritChoice('honest');
+        this.closeModal();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-spirit-greedy')?.addEventListener('click', () => {
+        this.world.resolveSpiritChoice('greedy');
+        this.closeModal();
+        this.updateHUD();
+      });
+    }
+
     _renderSettingsModal(el) {
       el.innerHTML = `
         <div class="section-box">
-          <h4>🎮 조작 방법 & 노지 라이프 가이드</h4>
+          <h4>🎮 조작 방법 & 신규 컨텐츠 가이드</h4>
           <ul class="guide-list">
-            <li><strong>시점</strong>: 확대/축소 없는 고정 클로즈업 2.5D 시점 (캐릭터·실존 기어 도트 디테일 감상)</li>
-            <li><strong>새벽 물안개</strong>: 새벽 <code>04:30 ~ 08:30</code> 사이 강가·호수 물가 주변으로 자욱한 물안개가 피어오릅니다.</li>
-            <li><strong>야간 후레쉬</strong>: <code>F</code> 키 또는 상단 <code>🔦 후레쉬</code> 버튼 (마우스/이동 방향으로 어둠을 비춥니다)</li>
-            <li><strong>인연 & 결혼·육아</strong>: 하단 <code>💕 인연·가족 [7]</code> 메뉴에서 <strong>한서연</strong>과 호감도를 쌓아 동행 캠핑(40%) → 스몰웨딩 결혼(100%) → <strong>아이 하늘이 자연학교 캠핑 교육</strong>까지 즐길 수 있습니다!</li>
+            <li><strong>모바일 터치</strong>: <strong>왼쪽 절반 화면</strong> 어디든 엄지를 대면 그 자리가 조이스틱 시작점! <strong>오른쪽 절반 화면</strong> 어디든 누르면 액션!</li>
+            <li><strong>절경 전망대 & 사진첩</strong>: 각 맵의 <code>📸 전망대</code>에서 실시간 풍경을 감상하고 35mm 필름 사진을 찍어 <code>📖 일지·사진 [6]</code>에 간직하세요!</li>
+            <li><strong>RTX 5090 · 금반지 · 돈지갑 & 외계인</strong>: <code>📻 라디오·탐지 [8]</code> 또는 반려견 <strong>초코</strong>와 함께 숨겨진 초희귀 분실물과 심야 UFO 외계인을 만나보세요!</li>
           </ul>
         </div>
 
         <div class="section-box">
-          <h4>🌅 시간대 & 주요 이벤트 즉시 체험</h4>
+          <h4>🌅 시간대 & 스페셜 컨텐츠 즉시 체험</h4>
           <div class="settings-btn-row">
-            <button class="btn-small btn-warm" id="btn-test-dawn">🌫️ 새벽 물안개(06:00) 전환</button>
-            <button class="btn-small" id="btn-test-night">🌑 칠흑 밤(21:30) 전환</button>
+            <button class="btn-small btn-warm" id="btn-test-vista">🏞️ 절경 전망대 즉시 감상</button>
+            <button class="btn-small btn-warm" id="btn-test-rtx">🖥️ RTX 5090 발견 체험</button>
+            <button class="btn-small btn-warm" id="btn-test-ring">💍 금반지·돈지갑 발견 체험</button>
+            <button class="btn-small btn-warm" id="btn-test-ufo">🛸 심야 외계인 UFO 착륙</button>
+            <button class="btn-small" id="btn-test-spirit">🌫️ 물안개 산신령 금도끼</button>
+            <button class="btn-small" id="btn-test-dog">🐕 유기견 초코 만남</button>
+            <button class="btn-small" id="btn-test-dawn">🌫️ 새벽 물안개(06:00)</button>
+            <button class="btn-small" id="btn-test-night">🌑 칠흑 밤(21:30)</button>
             <button class="btn-small" id="btn-test-seoyeon">💛 백패커 한서연 초대</button>
-            <button class="btn-small" id="btn-test-boar">🐗 밤 멧돼지 습격 체험</button>
-            <button class="btn-small" id="btn-test-bear">🐻 반달가슴곰 대피 체험</button>
+            <button class="btn-small" id="btn-test-boar">🐗 밤 멧돼지 습격</button>
+            <button class="btn-small" id="btn-test-bear">🐻 반달가슴곰 대피</button>
             <button class="btn-small" id="btn-go-title">🖼️ 타이틀 화면 보기</button>
           </div>
         </div>
@@ -1464,6 +1802,60 @@
           </div>
         </div>
       `;
+
+      el.querySelector('#btn-test-vista')?.addEventListener('click', () => {
+        this.closeModal();
+        this.world.openScenicVista();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-rtx')?.addEventListener('click', () => {
+        this.world._spawnTreasureSpot('rtx_5090');
+        this.world.treasureSpot.x = this.world.state.player.x + 48;
+        this.world.treasureSpot.y = this.world.state.player.y + 10;
+        this.world.treasureSpot.uncovered = true;
+        this.closeModal();
+        this.showToast('🖥️ 바로 옆 수풀에서 방수팩에 싸인 [GeForce RTX 5090 FE]가 발견되었습니다!!');
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-ring')?.addEventListener('click', () => {
+        const pick = Math.random() < 0.5 ? 'gold_ring' : 'lost_wallet';
+        this.world._spawnTreasureSpot(pick);
+        this.world.treasureSpot.x = this.world.state.player.x + 48;
+        this.world.treasureSpot.y = this.world.state.player.y + 10;
+        this.world.treasureSpot.uncovered = true;
+        this.closeModal();
+        this.showToast('✨ 발밑 자갈밭에서 반짝이는 귀중품(금반지/돈지갑)이 발견되었습니다!!');
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-ufo')?.addEventListener('click', () => {
+        this.world.state.timeOfDay = 1.5;
+        this.world.spawnUFOEvent();
+        this.world.ufoEvent.x = this.world.state.player.x + 115;
+        this.world.ufoEvent.y = this.world.state.player.y - 12;
+        this.world.ufoEvent.alienX = this.world.state.player.x + 68;
+        this.world.ufoEvent.alienY = this.world.state.player.y + 14;
+        this.closeModal();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-spirit')?.addEventListener('click', () => {
+        this.world.state.timeOfDay = 6.0;
+        this.world.spawnSpiritEvent();
+        this.world.spiritEvent.x = this.world.state.player.x + 68;
+        this.world.spiritEvent.y = this.world.state.player.y + 8;
+        this.closeModal();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-dog')?.addEventListener('click', () => {
+        this.closeModal();
+        if (this.world.state.family.hasDog) {
+          this.showToast('🐕 이미 든든한 반려견 [초코]가 가족으로 함께하고 있습니다!');
+        } else {
+          this.world.spawnStrayDog(false);
+          this.world.strayDogEvent.x = this.world.state.player.x + 56;
+          this.world.strayDogEvent.y = this.world.state.player.y + 10;
+        }
+        this.updateHUD();
+      });
 
       el.querySelector('#btn-test-dawn')?.addEventListener('click', () => {
         this.world.state.timeOfDay = 6.0;

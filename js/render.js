@@ -497,6 +497,23 @@
           ctx.beginPath();
           ctx.ellipse(bx, by + 2, 15 + Math.sin(this.time * 16) * 4, 8, 0, 0, Math.PI * 2);
           ctx.stroke();
+
+          // 손맛 텐션 타이밍 게이지 바 (황금 구간 0.34 ~ 0.68!)
+          const barW = 64;
+          const barH = 8;
+          const gx = Math.round(bx - barW / 2);
+          const gy = Math.round(by - 26);
+          ctx.fillStyle = 'rgba(12, 18, 24, 0.85)';
+          ctx.fillRect(gx - 2, gy - 2, barW + 4, barH + 4);
+          ctx.fillStyle = '#3b4a59';
+          ctx.fillRect(gx, gy, barW, barH);
+          // 중앙 대물 황금 스위트스팟 구간
+          ctx.fillStyle = '#fcc419';
+          ctx.fillRect(Math.round(gx + barW * 0.34), gy, Math.round(barW * 0.34), barH);
+          // 왕복 핀 커서
+          const pinX = Math.round(gx + (world.fishing.gaugePos ?? 0.5) * (barW - 3));
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(pinX, gy - 2, 3, barH + 4);
         }
       }
       ctx.restore();
@@ -518,6 +535,20 @@
       });
 
       const p = world.state.player;
+      // 금속탐지기 스캔 방향 레이더 아크 표시!
+      if (world.detectorOn && !p.inJeep && world.treasureSpot && world.treasureSpot.active) {
+        const ang = Math.atan2(world.treasureSpot.y - p.y, world.treasureSpot.x - p.x);
+        const d = Math.hypot(world.treasureSpot.x - p.x, world.treasureSpot.y - p.y);
+        const hot = d < 220;
+        ctx.save();
+        ctx.strokeStyle = hot ? 'rgba(255, 212, 59, 0.88)' : 'rgba(56, 217, 169, 0.72)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 28 + Math.sin(this.time * 8) * 3, ang - 0.48, ang + 0.48);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (p.targetX !== null && p.targetY !== null) {
         ctx.strokeStyle = 'rgba(255, 236, 179, 0.65)';
         ctx.lineWidth = 1.6;
@@ -575,6 +606,48 @@
 
       if (world.threat && world.threat.active) {
         list.push({ y: world.threat.y, draw: () => sprites.drawThreat(ctx, world, this.time) });
+      }
+
+      if (world.viewpoint) {
+        list.push({
+          y: world.viewpoint.y,
+          draw: () => sprites.drawViewpointLandmark(ctx, world, this.time)
+        });
+      }
+
+      if (world.treasureSpot && world.treasureSpot.active) {
+        list.push({
+          y: world.treasureSpot.y,
+          draw: () => sprites.drawTreasureNode(ctx, world, this.time)
+        });
+      }
+
+      if (world.ufoEvent && world.ufoEvent.active) {
+        list.push({
+          y: world.ufoEvent.alienY,
+          draw: () => sprites.drawUFOEvent(ctx, world, this.time)
+        });
+      }
+
+      if (world.spiritEvent && world.spiritEvent.active) {
+        list.push({
+          y: world.spiritEvent.y,
+          draw: () => sprites.drawMountainSpirit(ctx, world, this.time)
+        });
+      }
+
+      if (world.strayDogEvent && world.strayDogEvent.active) {
+        list.push({
+          y: world.strayDogEvent.y,
+          draw: () => sprites.drawCampDog(ctx, world.strayDogEvent, true, this.time)
+        });
+      }
+
+      if (world.dogEntity) {
+        list.push({
+          y: world.dogEntity.y,
+          draw: () => sprites.drawCampDog(ctx, world.dogEntity, false, this.time)
+        });
       }
 
       if (world.seoyeonEntity) {
@@ -953,6 +1026,20 @@
       if (world.jeep && !p.inJeep) {
         punchLight(world.jeep.x - 92, world.jeep.y - 20, 48, 0.50);
         warmGlows.push({ x: world.jeep.x - 92, y: world.jeep.y - 20, r: 38, col: '255, 110, 55', a: 0.24 });
+        if (world.state.ownedGear.jeep_awning) {
+          punchLight(world.jeep.x - 12, world.jeep.y - 24, 215, 0.94);
+          warmGlows.push({ x: world.jeep.x - 12, y: world.jeep.y - 24, r: 175, col: '255, 215, 130', a: 0.22 });
+        }
+      }
+
+      if (world.ufoEvent && world.ufoEvent.active) {
+        punchLight(world.ufoEvent.x, world.ufoEvent.y - 24, 290, 0.98);
+        warmGlows.push({ x: world.ufoEvent.x, worldY: world.ufoEvent.y - 24, y: world.ufoEvent.y - 24, r: 230, col: '56, 217, 169', a: 0.28 });
+      }
+
+      if (world.spiritEvent && world.spiritEvent.active) {
+        punchLight(world.spiritEvent.x, world.spiritEvent.y - 20, 195, 0.96);
+        warmGlows.push({ x: world.spiritEvent.x, y: world.spiritEvent.y - 20, r: 155, col: '165, 243, 252', a: 0.26 });
       }
 
       world.getPlacedGearList().forEach((g) => {
@@ -972,7 +1059,10 @@
         } else if (info.category === 'light') {
           const r = info.lightRadius || 210;
           punchLight(g.x, g.y - 26, r, 0.96);
-          warmGlows.push({ x: g.x, y: g.y - 26, r: r * 0.82, col: '255, 212, 125', a: 0.22 });
+          const lCol = g.gearId === 'alien_lantern'
+            ? '56, 217, 169'
+            : (g.gearId === 'rtx5090_rig' ? '130, 201, 30' : '255, 212, 125');
+          warmGlows.push({ x: g.x, y: g.y - 26, r: r * 0.82, col: lCol, a: 0.23 });
         } else if (info.category === 'shelter' && tint.alpha > 0.4) {
           punchLight(g.x, g.y - 14, 86, 0.65);
           warmGlows.push({ x: g.x, y: g.y - 14, r: 70, col: '255, 210, 125', a: 0.14 });

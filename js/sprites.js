@@ -89,6 +89,13 @@
         if (shadeLevel < -0.3) return skin.shade;
         if (shadeLevel > 0.3) return skin.light;
         return d > 0.28 ? skin.light : skin.base;
+      } else if (pat === 'galactic') {
+        const h = hash2d(gx, gy);
+        if (h > 0.982) return '#ffffff';
+        const wave = Math.sin(gx * 0.16 + gy * 0.12) + Math.cos(gx * 0.09 - gy * 0.19);
+        if (wave + d * 0.5 > 0.72) return skin.light; // 민트 오로라
+        if (wave + d * 0.5 < -0.78) return skin.accent; // 바이올렛 홀로그램
+        return shadeLevel < -0.25 ? skin.shade : skin.base;
       }
 
       // 기본 솔리드 원단도 립스탑 직조 결 & 명암 디더링 반영
@@ -779,6 +786,44 @@
           ctx.restore();
           break;
         }
+        case 'alien_lantern': {
+          // 제타 성운 반중력 플라즈마 오브 랜턴 (공중 부양 + 오로라 링)
+          const floatY = Math.sin(time * 3.2) * 4;
+          px(ctx, -6, -3, 12, 3, '#2b303a');
+          px(ctx, -4, -4, 8, 1, '#38d9a9');
+          ctx.save();
+          ctx.translate(0, Math.round(-28 + floatY));
+          ctx.strokeStyle = 'rgba(218, 119, 242, 0.75)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 14, 5, Math.sin(time * 2) * 0.35, 0, Math.PI * 2);
+          ctx.stroke();
+          px(ctx, -5, -5, 10, 10, '#38d9a9');
+          px(ctx, -3, -3, 6, 6, '#c3fae8');
+          px(ctx, -1, -1, 2, 2, '#ffffff');
+          ctx.restore();
+          break;
+        }
+        case 'rtx5090_rig': {
+          // 방수 펠리칸 오픈벤치 + GeForce RTX 5090 파운더스 에디션 채굴·동계난방 리그!
+          px(ctx, -16, -8, 32, 8, '#212529'); // 펠리칸 방수 베이스 케이스
+          px(ctx, -14, -18, 28, 11, '#343a40'); // 거대 3슬롯 알루미늄 슈라우드!
+          px(ctx, -13, -17, 11, 9, '#181a1d'); // 좌측 블로워 팬
+          px(ctx, 2, -17, 11, 9, '#181a1d'); // 우측 블로워 팬
+          const spin = Math.floor(time * 18) % 2;
+          px(ctx, -9 + spin, -14, 4, 3, '#495057');
+          px(ctx, 6 - spin, -14, 4, 3, '#495057');
+          // 시그니처 GEFORCE RTX 그린/RGB LED 바!
+          const rgbCol = Math.floor(time * 4) % 2 === 0 ? '#82c91e' : '#38d9a9';
+          px(ctx, -12, -19, 24, 2, rgbCol);
+          // 12VHPWR 전원 케이블 & 열기 아지랑이
+          px(ctx, 0, -23, 2, 4, '#f59f00');
+          if (Math.floor(time * 5) % 2 === 0) {
+            px(ctx, -6, -25, 2, 3, 'rgba(255, 180, 100, 0.55)');
+            px(ctx, 5, -27, 2, 3, 'rgba(255, 180, 100, 0.45)');
+          }
+          break;
+        }
         default:
           break;
       }
@@ -1006,11 +1051,20 @@
       px(ctx, 4, hy - 13, 4, 3, C.hairMid);
       px(ctx, 7, hy - 16, 3, 5, C.hairRim); // 모닥불 림라이트!
 
-      // --- 앞팔 & 실존 캠핑 툴 액션 (그란포스 도끼 / 시마노 낚싯대 / 오라이트 후레쉬) ---
-      if (!isSit) {
+      // --- 앞팔 & 실존 캠핑 툴 액션 (그란포스/황금 도끼 · 마틴 통기타 · 시마노 낚싯대 · 오라이트 후레쉬) ---
+      if (world.guitarTimer && world.guitarTimer > 0) {
+        // 마틴 백패커 슬림 원목 트래블 통기타 연주 포즈!
+        const strumY = Math.round(Math.sin(time * 24) * 1.5);
+        px(ctx, -5, -29 + oy, 18, 7, '#b5763a'); // 스프루스/마호가니 바디
+        px(ctx, -4, -28 + oy, 15, 5, '#db9953');
+        px(ctx, 2, -27 + oy, 3, 3, '#2b1d12'); // 사운드홀
+        px(ctx, 12, -31 + oy, 11, 2, '#5c3a1e'); // 기타 넥 & 헤드
+        px(ctx, 2, -31 + oy + strumY, 6, 4, C.skin); // 스트로크 오른손
+      } else if (!isSit) {
         if (isChop) {
           const swingProg = world.axeSwingTimer ? (1 - world.axeSwingTimer / 0.32) : ((time * 4.5) % 1);
           const ang = -1.15 + Math.sin(swingProg * Math.PI) * 2.2;
+          const isGold = Boolean(world.state.ownedGear.golden_axe);
           ctx.save();
           ctx.translate(4, (-32 + oy) * P);
           ctx.rotate(ang);
@@ -1018,12 +1072,12 @@
           px(ctx, 8, -3, 4, 4, C.skin);
           px(ctx, 9, -16, 3, 20, '#8c5a32'); // 히코리 곡선 자루
           px(ctx, 10, -16, 1, 18, '#b07648');
-          px(ctx, 11, -17, 8, 7, '#495057'); // 스웨덴 단조 흑철 헤드
-          px(ctx, 17, -18, 3, 9, '#e9ecef'); // 연마된 은빛 도끼날!
+          px(ctx, 11, -17, 8, 7, isGold ? '#e6a817' : '#495057');
+          px(ctx, 17, -18, 3, 9, isGold ? '#fff3bf' : '#e9ecef');
           ctx.restore();
 
           if (world.axeSwingTimer && world.axeSwingTimer > 0.06) {
-            ctx.strokeStyle = 'rgba(255, 240, 190, 0.85)';
+            ctx.strokeStyle = isGold ? 'rgba(255, 224, 102, 0.95)' : 'rgba(255, 240, 190, 0.85)';
             ctx.lineWidth = 3.2;
             ctx.beginPath();
             ctx.arc(12, -32, 32, -0.95, 1.05);
@@ -1424,16 +1478,61 @@
       const dh = Math.round(bmp.height * P);
       ctx.drawImage(bmp, Math.round(-dw / 2), Math.round(-dh + 28), dw, dh);
 
+      const og = world.state.ownedGear || {};
+
+      // 1) 아이캠퍼 스카이캠프 3.0 확장형 루프탑 텐트 + 사다리 튜닝!
+      if (og.jeep_rooftop) {
+        px(ctx, -46, -104, 72, 28, '#2b2d30');
+        px(ctx, -44, -102, 68, 24, '#bfa882'); // 코튼 캔버스 본체
+        px(ctx, -46, -106, 52, 5, '#1a1c1e'); // 블랙 유광 하드쉘 뚜껑!
+        px(ctx, -28, -96, 22, 12, world.isNightTime() ? '#ffd980' : '#3d3830'); // 스카이뷰 메쉬창
+        // 알루미늄 텔레스코픽 사다리
+        ctx.strokeStyle = '#ced4da';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(22, -76 * P); ctx.lineTo(38, 18);
+        ctx.moveTo(30, -76 * P); ctx.lineTo(46, 18);
+        ctx.stroke();
+      }
+
+      // 2) 아르보레아 사이드 어닝 & 황동 LED 바 튜닝!
+      if (og.jeep_awning) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(186, 166, 130, 0.88)';
+        ctx.beginPath();
+        ctx.moveTo(-78, -68);
+        ctx.lineTo(36, -68);
+        ctx.lineTo(54, -22);
+        ctx.lineTo(-92, -22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#3b3328';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        // 어닝 전면 폴대 2개 & 따뜻한 황동 LED 바
+        px(ctx, -60, -15, 2, 33, '#212529');
+        px(ctx, 34, -15, 2, 33, '#212529');
+        px(ctx, -56, -16, 88, 2, '#ffe599');
+        ctx.restore();
+      }
+
+      // 3) 에코플로우 델타 프로 3600Wh 파워뱅크 유닛!
+      if (og.jeep_inverter) {
+        px(ctx, -74, -2, 16, 13, '#212529');
+        px(ctx, -73, -1, 14, 4, '#495057');
+        px(ctx, -70, 2, 8, 4, '#22b8cf'); // 청록 LCD 잔량 스크린!
+      }
+
       if (inJeep) {
         ctx.font = 'bold 13px "Pretendard", sans-serif';
         ctx.fillStyle = '#ffe599';
         ctx.textAlign = 'center';
-        ctx.fillText('🔒 지프 내부 안전 대피 중 (우측 터치 / Space 하차)', 0, -112);
+        ctx.fillText('🔒 지프 내부 안전 대피 중 (우측 터치 / Space 하차)', 0, og.jeep_rooftop ? -168 : -112);
       } else if (bearAlert) {
         ctx.font = 'bold 14px "Pretendard", sans-serif';
         ctx.fillStyle = '#ffdf6b';
         ctx.textAlign = 'center';
-        ctx.fillText('🚙 [여기로 달려가 탑승하세요!!]', 0, -112);
+        ctx.fillText('🚙 [여기로 달려가 탑승하세요!!]', 0, og.jeep_rooftop ? -168 : -112);
       }
 
       ctx.restore();
@@ -2291,6 +2390,495 @@
       px(ctx, 91, 43, 11, 5, '#f2f6fa', S);
       px(ctx, 99, 40, 5, 6, '#ffffff', S);
       px(ctx, 103, 41, 2, 3, '#f0c4a0', S);
+    }
+
+    // ========================================================================
+    // 11. 절경 전망대 이정표 · 초희귀 분실물(RTX5090/금반지/지갑) · 반려견 초코 · UFO · 산신령
+    // ========================================================================
+    drawViewpointLandmark(ctx, world, time) {
+      const vp = world.viewpoint;
+      if (!vp) return;
+      const d = Math.hypot(world.state.player.x - vp.x, world.state.player.y - vp.y);
+
+      ctx.save();
+      ctx.translate(Math.round(vp.x), Math.round(vp.y));
+      ctx.imageSmoothingEnabled = false;
+
+      // 나무 전망 데크 발판 & 소원 돌탑 + 국립공원 우드 이정표!
+      px(ctx, -26, -6, 52, 12, '#5c3e26');
+      for (let sx = -24; sx <= 20; sx += 6) {
+        px(ctx, sx, -5, 5, 10, '#825938');
+      }
+      // 안전 통나무 난간
+      px(ctx, -25, -18, 3, 14, '#4a311d');
+      px(ctx, 22, -18, 3, 14, '#4a311d');
+      px(ctx, -26, -18, 52, 2, '#996b45');
+
+      // 우측 정겨운 소원 돌탑 (Cairn)
+      px(ctx, 30, -3, 10, 5, '#6c757d');
+      px(ctx, 31, -7, 8, 4, '#868e96');
+      px(ctx, 32, -10, 6, 3, '#adb5bd');
+      px(ctx, 34, -12, 3, 2, '#dee2e6');
+
+      // 좌측 우드 표지판
+      px(ctx, -34, -30, 3, 28, '#5c3d24');
+      px(ctx, -42, -32, 20, 8, '#7a5230');
+      px(ctx, -40, -30, 16, 4, '#e9d8b8');
+
+      if (!window.NojiRenderer.zenMode) {
+        const bob = Math.sin(time * 3) * 3;
+        ctx.font = 'bold 12.5px "Pretendard", sans-serif';
+        ctx.fillStyle = d < 180 ? '#ffe066' : '#f8f9fa';
+        ctx.textAlign = 'center';
+        ctx.fillText(`📸 ${vp.title}`, 0, -56 + bob);
+        if (d < 160) {
+          ctx.font = '11.5px "Pretendard", sans-serif';
+          ctx.fillStyle = '#ffd8a8';
+          ctx.fillText('[Space / 우측 터치로 절경 감상 & 사진 촬영]', 0, -40 + bob);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    drawTreasureNode(ctx, world, time) {
+      const tr = world.treasureSpot;
+      if (!tr || !tr.active) return;
+
+      // 아직 땅속에 묻혀 있는 경우: 금속탐지기가 켜져 있고 220px 이내일 때만 희미한 파동 표시
+      if (!tr.uncovered) {
+        if (world.detectorOn && Math.hypot(world.state.player.x - tr.x, world.state.player.y - tr.y) < 230) {
+          const pulse = (time * 2.2) % 1;
+          ctx.save();
+          ctx.strokeStyle = `rgba(255, 212, 59, ${1 - pulse})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(tr.x, tr.y, 8 + pulse * 26, 4 + pulse * 13, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        return;
+      }
+
+      ctx.save();
+      ctx.translate(Math.round(tr.x), Math.round(tr.y));
+      ctx.imageSmoothingEnabled = false;
+
+      // 황금빛 후광 서클
+      const glowA = 0.35 + Math.sin(time * 5) * 0.2;
+      ctx.fillStyle = `rgba(255, 215, 70, ${glowA})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 18, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const id = tr.treasureId;
+      if (id === 'rtx_5090') {
+        // 미개봉 GeForce RTX 5090 파운더스 블랙&그린 박스!
+        px(ctx, -11, -11, 22, 12, '#181a1d');
+        px(ctx, -11, -11, 22, 3, '#74b816'); // NVIDIA 시그니처 그린 띠!
+        px(ctx, -7, -6, 14, 4, '#495057');
+        px(ctx, -2, -5, 4, 2, '#94d82d');
+      } else if (id === 'lost_wallet') {
+        // 두툼한 가죽 지갑 & 삐져나온 오만원권 신사임당 노란 지폐!
+        px(ctx, -8, -8, 16, 9, '#4a2c18');
+        px(ctx, -7, -7, 14, 7, '#6e4225');
+        px(ctx, -5, -10, 10, 3, '#f2c94c'); // 오만원권 다발!
+        px(ctx, 3, -5, 2, 2, '#ffd43b'); // 금장 버클
+      } else if (id === 'gold_ring') {
+        // 반짝이는 24K 순금 반지!
+        px(ctx, -5, -7, 10, 7, '#f59f00');
+        px(ctx, -3, -5, 6, 3, '#3b5733');
+        px(ctx, -4, -8, 8, 2, '#ffe066');
+        px(ctx, -1, -10, 3, 3, '#ffffff'); // 보석/금광 스파클
+      } else if (id === 'wild_ginseng') {
+        // 빨간 열매 달린 천종산삼(오엽삼)!
+        px(ctx, -1, -8, 2, 8, '#407a38');
+        px(ctx, -8, -10, 16, 4, '#58a64e');
+        px(ctx, -2, -13, 4, 3, '#e03131'); // 진홍빛 산삼 열매(딸)!
+      } else {
+        // 푸른 오로라 운석 조각
+        px(ctx, -7, -9, 14, 10, '#2b2d42');
+        px(ctx, -5, -8, 9, 6, '#4cc9f0');
+        px(ctx, -2, -6, 4, 3, '#f72585');
+      }
+
+      // 반짝이는 별빛 스파클 도트
+      const sp = Math.floor(time * 6) % 3;
+      px(ctx, -12 + sp * 9, -15 - (sp % 2) * 3, 2, 2, '#ffffff');
+
+      if (!window.NojiRenderer.zenMode) {
+        const tInfo = window.NojiData.TREASURES.find((x) => x.id === id);
+        ctx.font = 'bold 12px "Pretendard", sans-serif';
+        ctx.fillStyle = '#ffe066';
+        ctx.textAlign = 'center';
+        ctx.fillText(`✨ ${tInfo ? tInfo.name.split(' ').slice(-2).join(' ') : '수상한 발견물'}!`, 0, -26);
+      }
+
+      ctx.restore();
+    }
+
+    drawCampDog(ctx, dog, isStray, time) {
+      if (!dog) return;
+      const isSleep = dog.pose === 'sleep';
+      const isWalk = !isSleep && Math.hypot(dog.vx || 0, dog.vy || 0) > 4;
+      const hop = isWalk ? Math.abs(Math.sin(time * 14)) * 2.2 : 0;
+      const wag = Math.round(Math.sin(time * 16) * 2);
+
+      ctx.save();
+      ctx.translate(Math.round(dog.x), Math.round(dog.y));
+      ctx.imageSmoothingEnabled = false;
+
+      ctx.fillStyle = 'rgba(8, 10, 14, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 13, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.scale(dog.facing || 1, 1);
+
+      if (isSleep) {
+        // 화로 옆에서 동그랗게 몸을 말고 잠든 초코!
+        px(ctx, -9, -8, 18, 9, '#c9823b');
+        px(ctx, -7, -9, 13, 6, '#e09b52');
+        px(ctx, 3, -7, 6, 5, '#f7e6cf');
+        px(ctx, 5, -5, 2, 1, '#1c1922');
+      } else {
+        const oy = -Math.round(hop);
+        // 말아 올린 복슬복슬 시바·진도 꼬리 살랑살랑!
+        px(ctx, -12, -16 + oy + wag * 0.4, 5, 6, '#c9823b');
+        px(ctx, -13, -15 + oy + wag * 0.4, 3, 4, '#f7e6cf');
+        // 네 다리
+        const st = isWalk ? Math.round(Math.sin(time * 14) * 3) : 0;
+        px(ctx, -7 + st, -6 + oy, 3, 7, '#b5712e');
+        px(ctx, -2 - st, -6 + oy, 3, 7, '#d99148');
+        px(ctx, 4 - st, -6 + oy, 3, 7, '#b5712e');
+        px(ctx, 7 + st, -6 + oy, 3, 7, '#d99148');
+        // 포동포동 황구 몸통 & 하얀 가슴털 & 빨간 캠핑 스카프(입양 후!)
+        px(ctx, -8, -14 + oy, 17, 9, '#d99148');
+        px(ctx, -6, -14 + oy, 12, 3, '#c47b35');
+        px(ctx, 4, -12 + oy, 6, 6, '#f7e6cf');
+        if (!isStray) {
+          px(ctx, 3, -14 + oy, 5, 3, '#e03131'); // 귀여운 레드 반다나 스카프!
+        }
+        // 머리 & 쫑긋 삼각 귀 & 까만 코
+        px(ctx, 4, -21 + oy, 9, 8, '#d99148');
+        px(ctx, 8, -18 + oy, 6, 5, '#f7e6cf');
+        px(ctx, 4, -25 + oy, 3, 4, '#b5712e');
+        px(ctx, 9, -25 + oy, 3, 4, '#b5712e');
+        px(ctx, 9, -19 + oy, 2, 2, '#18161a');
+        px(ctx, 13, -18 + oy, 2, 2, '#18161a');
+      }
+
+      ctx.restore();
+
+      if (!window.NojiRenderer.zenMode) {
+        ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+        ctx.fillStyle = isStray ? '#ffd43b' : '#ffe8cc';
+        ctx.textAlign = 'center';
+        ctx.fillText(isStray ? '🐕 배고픈 강아지 [밥 주기!]' : '🐕 반려견 초코', 0, -44);
+      }
+
+      ctx.restore();
+    }
+
+    drawUFOEvent(ctx, world, time) {
+      const ufo = world.ufoEvent;
+      if (!ufo || !ufo.active) return;
+
+      ctx.save();
+      ctx.translate(Math.round(ufo.x), Math.round(ufo.y));
+      ctx.imageSmoothingEnabled = false;
+
+      const hoverY = Math.sin(time * 3.0) * 6;
+
+      // 에메랄드 트랙터 빔 광선!
+      const beamGrad = ctx.createLinearGradient(0, -68 + hoverY, 0, 26);
+      beamGrad.addColorStop(0, 'rgba(56, 217, 169, 0.50)');
+      beamGrad.addColorStop(1, 'rgba(56, 217, 169, 0.04)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(-14, -66 + hoverY);
+      ctx.lineTo(14, -66 + hoverY);
+      ctx.lineTo(44, 24);
+      ctx.lineTo(-44, 24);
+      ctx.closePath();
+      ctx.fill();
+
+      // 공중 부양 소형 원반형 UFO 본체 & 투명 돔!
+      ctx.save();
+      ctx.translate(0, Math.round(-72 + hoverY));
+      px(ctx, -16, -15, 32, 11, '#74ebd5');
+      px(ctx, -12, -17, 24, 9, '#c3fae8');
+      px(ctx, -34, -6, 68, 8, '#868e96');
+      px(ctx, -40, -3, 80, 5, '#ced4da');
+      px(ctx, -26, 2, 52, 4, '#495057');
+      // 회전하는 네온 림 라이트!
+      for (let i = -3; i <= 3; i++) {
+        const on = (i + Math.floor(time * 8)) % 2 === 0;
+        px(ctx, i * 10 - 2, -2, 4, 3, on ? '#38d9a9' : '#da77f2');
+      }
+      ctx.restore();
+
+      // 은박 보온담요를 두르고 부들부들 떠는 귀여운 그레이 외계인 백패커 👽!
+      const shiver = Math.round(Math.sin(time * 28) * 1);
+      ctx.save();
+      ctx.translate(Math.round(ufo.alienX - ufo.x + shiver), Math.round(ufo.alienY - ufo.y));
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 13, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 바스락거리는 은박 비상 보온담요 망토
+      px(ctx, -8, -20, 16, 17, '#adb5bd');
+      px(ctx, -6, -19, 12, 14, '#e9ecef');
+      px(ctx, -3, -17, 5, 11, '#ffffff');
+      // 초록빛 외계인 손 & 커다란 머리 & 까만 아몬드 눈!
+      px(ctx, -4, -3, 3, 4, '#63e6be');
+      px(ctx, 2, -3, 3, 4, '#63e6be');
+      px(ctx, -9, -35, 18, 15, '#63e6be');
+      px(ctx, -7, -37, 14, 4, '#96f2d7');
+      // 왕방울 검은 눈동자 + 별빛 반사광
+      px(ctx, -7, -30, 5, 6, '#101419');
+      px(ctx, 2, -30, 5, 6, '#101419');
+      px(ctx, -6, -29, 2, 2, '#ffffff');
+      px(ctx, 3, -29, 2, 2, '#ffffff');
+
+      if (!window.NojiRenderer.zenMode) {
+        ctx.font = 'bold 12px "Pretendard", sans-serif';
+        ctx.fillStyle = '#96f2d7';
+        ctx.textAlign = 'center';
+        ctx.fillText('👽 불시착한 외계인 캠퍼 [음식·불 나눠주기!]', 0, -64);
+      }
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    drawMountainSpirit(ctx, world, time) {
+      const sp = world.spiritEvent;
+      if (!sp || !sp.active) return;
+
+      ctx.save();
+      ctx.translate(Math.round(sp.x), Math.round(sp.y));
+      ctx.imageSmoothingEnabled = false;
+
+      const floatY = Math.sin(time * 2.4) * 4;
+      // 신비로운 물안개 구름 받침대
+      ctx.fillStyle = 'rgba(225, 245, 255, 0.58)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 30, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(0, Math.round(floatY));
+      // 도포 자락 & 긴 백수염 & 금도끼·은도끼!
+      px(ctx, -11, -32, 22, 30, '#e9ecef');
+      px(ctx, -9, -31, 18, 26, '#ffffff');
+      px(ctx, -11, -22, 22, 3, '#3bc9db'); // 옥빛 도포 띠
+      px(ctx, -6, -44, 12, 12, '#f2c6a2');
+      px(ctx, -5, -35, 10, 13, '#f8f9fa'); // 풍성한 흰 수염!
+      px(ctx, -8, -48, 16, 5, '#dee2e6'); // 상투관
+      // 왼손의 번쩍이는 금도끼 & 오른손의 은도끼!
+      px(ctx, -18, -34, 2, 14, '#8c5a32');
+      px(ctx, -22, -35, 6, 6, '#ffd43b');
+      px(ctx, 16, -34, 2, 14, '#8c5a32');
+      px(ctx, 16, -35, 6, 6, '#e9ecef');
+      ctx.restore();
+
+      if (!window.NojiRenderer.zenMode) {
+        ctx.font = 'bold 12.5px "Pretendard", sans-serif';
+        ctx.fillStyle = '#fff3bf';
+        ctx.textAlign = 'center';
+        ctx.fillText('🌫️ 물안개 산신령 — "이 금도끼가 네 도끼냐?"', 0, -84 + floatY);
+      }
+      ctx.restore();
+    }
+
+    // ========================================================================
+    // 12. 절경 전망대 풀스크린 와이드 파노라마 도트 시네마틱 (480x260 · 실시간 시간/날씨/동행 반영!)
+    // ========================================================================
+    drawScenicVista(canvas, world, time, overridePhoto) {
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;  // 480
+      const H = canvas.height; // 260
+      ctx.imageSmoothingEnabled = false;
+
+      const spotId = overridePhoto ? overridePhoto.spotId : world.state.currentSpotId;
+      const tod = overridePhoto ? overridePhoto.timeOfDay : world.state.timeOfDay;
+      const weather = overridePhoto ? overridePhoto.weather : world.state.weather;
+      const withSeoyeon = overridePhoto ? overridePhoto.withSeoyeon : world.isSeoyeonPresent();
+      const withChild = overridePhoto ? overridePhoto.withChild : Boolean(world.state.family?.hasChild);
+      const withDog = overridePhoto ? overridePhoto.withDog : Boolean(world.state.family?.hasDog);
+
+      const isNight = tod >= 19.2 || tod < 5.2;
+      const isDawn = tod >= 5.2 && tod <= 8.2;
+      const isSunset = tod >= 16.5 && tod < 19.2;
+
+      // 1) 시간대별 파노라마 하늘 그라데이션
+      const sky = ctx.createLinearGradient(0, 0, 0, H * 0.68);
+      if (isNight) {
+        sky.addColorStop(0, '#090d1f');
+        sky.addColorStop(0.55, '#192247');
+        sky.addColorStop(1, '#2b3a63');
+      } else if (isDawn) {
+        sky.addColorStop(0, '#2c3e6b');
+        sky.addColorStop(0.55, '#9c6b82');
+        sky.addColorStop(1, '#ffd8a8');
+      } else if (isSunset) {
+        sky.addColorStop(0, '#2c224a');
+        sky.addColorStop(0.5, '#b84a4a');
+        sky.addColorStop(1, '#ffa94d');
+      } else {
+        sky.addColorStop(0, '#3378b8');
+        sky.addColorStop(0.6, '#74b3e3');
+        sky.addColorStop(1, '#d0ebff');
+      }
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H);
+
+      // 별밤 은하수 & 유성 / 일출·노을 태양
+      if (isNight) {
+        for (let i = 0; i < 95; i++) {
+          const sx = (i * 89 + 13) % W;
+          const sy = (i * 53 + 7) % Math.floor(H * 0.56);
+          const tw = (i + Math.floor(time * 3)) % 4 === 0;
+          ctx.fillStyle = tw ? '#fff9db' : 'rgba(255,255,255,0.68)';
+          ctx.fillRect(sx, sy, i % 7 === 0 ? 2 : 1, i % 7 === 0 ? 2 : 1);
+        }
+        // 은하수 아치 성운
+        ctx.fillStyle = 'rgba(165, 195, 255, 0.14)';
+        for (let x = 0; x < W; x += 4) {
+          const my = 32 + Math.sin(x * 0.009) * 28;
+          ctx.fillRect(x, my, 4, 34);
+        }
+        // 보름달
+        ctx.fillStyle = '#fff3bf';
+        ctx.beginPath();
+        ctx.arc(386, 48, 17, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (isDawn || isSunset) {
+        ctx.fillStyle = isDawn ? '#ffe8a3' : '#ff6b4a';
+        ctx.beginPath();
+        ctx.arc(isDawn ? 350 : 140, 108, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2) 6대 노지 스팟별 시그니처 원경 파노라마!
+      if (spotId === 'taean_beach') {
+        // 서해 수평선 & 할미할아비 쌍바위섬 & 윤슬 바닷물결
+        ctx.fillStyle = isNight ? '#132742' : (isSunset ? '#5e2c4d' : '#1f5e8a');
+        ctx.fillRect(0, 118, W, 90);
+        for (let y = 122; y < 195; y += 5) {
+          const shimmerW = 48 - (y - 122) * 0.3;
+          const sx = (isDawn ? 350 : (isSunset ? 140 : 240)) + Math.sin(time * 2 + y) * 8;
+          ctx.fillStyle = isSunset ? 'rgba(255, 175, 95, 0.65)' : 'rgba(255, 245, 200, 0.45)';
+          ctx.fillRect(Math.round(sx - shimmerW / 2), y, Math.round(shimmerW), 2);
+        }
+        // 할미·할아비 바위섬 실루엣
+        ctx.fillStyle = '#292736';
+        ctx.fillRect(118, 92, 28, 30);
+        ctx.fillRect(124, 82, 16, 12);
+        ctx.fillRect(156, 98, 20, 24);
+      } else {
+        // 다중 레이어 강원 산그리메 능선
+        const mCols = spotId === 'daegwallyeong_snow'
+          ? ['#8fa3b5', '#b8cad6', '#e6f0f5']
+          : (isNight ? ['#162038', '#1e2d47', '#253952'] : ['#4a6580', '#3d596b', '#2f4d46']);
+
+        [0, 1, 2].forEach((layer) => {
+          ctx.fillStyle = mCols[layer];
+          ctx.beginPath();
+          ctx.moveTo(0, H);
+          for (let x = 0; x <= W; x += 8) {
+            const mh = 96 + layer * 24 + Math.sin(x * 0.012 + layer * 1.9) * (22 - layer * 4) + Math.cos(x * 0.027 - layer) * 10;
+            ctx.lineTo(x, mh);
+          }
+          ctx.lineTo(W, H);
+          ctx.closePath();
+          ctx.fill();
+        });
+
+        if (spotId === 'hongcheon_river' || spotId === 'yeongwol_valley') {
+          // 협곡 사이로 굽이치는 에메랄드 강물!
+          ctx.fillStyle = isNight ? '#244b6b' : '#3899a6';
+          for (let y = 136; y < 205; y += 2) {
+            const rx = 245 + Math.sin(y * 0.075) * 65;
+            const rw = 26 + (y - 136) * 1.1;
+            ctx.fillRect(Math.round(rx - rw / 2), y, Math.round(rw), 2);
+          }
+        }
+
+        if (spotId === 'inje_birch') {
+          // 원경에 빼곡히 빛나는 순백 자작나무 군락
+          for (let bx = 24; bx < W - 24; bx += 11) {
+            ctx.fillStyle = '#edeae4';
+            ctx.fillRect(bx, 138 + (bx % 5) * 4, 2, 26);
+            ctx.fillStyle = isSunset ? '#f08c2e' : '#74b843';
+            ctx.fillRect(bx - 3, 132 + (bx % 5) * 4, 8, 9);
+          }
+        }
+
+        if (spotId === 'gangneung_ridge' || isDawn || weather === 'mist') {
+          // 발아래 굽이치는 운해(구름 바다) + 안반데기 풍력발전기!
+          for (let i = 0; i < 16; i++) {
+            const cx = ((i * 52 + time * 8) % (W + 80)) - 40;
+            const cy = 152 + (i % 3) * 10;
+            ctx.fillStyle = isNight ? 'rgba(180, 200, 235, 0.30)' : 'rgba(255, 250, 245, 0.62)';
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, 48, 12, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (spotId === 'gangneung_ridge') {
+            [110, 290, 365].forEach((tx, idx) => {
+              ctx.fillStyle = '#f1f3f5';
+              ctx.fillRect(tx, 108, 3, 38);
+              const rot = time * 1.6 + idx;
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.6;
+              for (let b = 0; b < 3; b++) {
+                const a = rot + (b * Math.PI * 2) / 3;
+                ctx.beginPath();
+                ctx.moveTo(tx + 1.5, 109);
+                ctx.lineTo(tx + 1.5 + Math.cos(a) * 16, 109 + Math.sin(a) * 16);
+                ctx.stroke();
+              }
+            });
+          }
+        }
+      }
+
+      // 3) 전경 전망 절벽 바위 & 뒷모습으로 나란히 서서 절경을 바라보는 주인공·서연·하늘이·초코!
+      ctx.fillStyle = spotId === 'daegwallyeong_snow' ? '#cfdce3' : '#263329';
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      ctx.lineTo(0, 198);
+      ctx.lineTo(295, 206);
+      ctx.lineTo(345, 228);
+      ctx.lineTo(W, 234);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 주인공 뒷모습 (절벽 위에서 머그컵 들고 감상)
+      const S = 2;
+      px(ctx, 84, 92, 8, 12, '#2a354d', S);
+      px(ctx, 84, 83, 8, 10, '#46587a', S);
+      px(ctx, 85, 77, 6, 6, '#221d2b', S);
+
+      if (withSeoyeon) {
+        px(ctx, 96, 93, 7, 11, '#586649', S);
+        px(ctx, 96, 85, 7, 9, '#db9d39', S);
+        px(ctx, 97, 79, 6, 6, '#4a2e20', S);
+      }
+      if (withChild) {
+        px(ctx, 74, 96, 6, 8, '#e03131', S);
+        px(ctx, 73, 91, 8, 4, '#f0cf85', S);
+      }
+      if (withDog) {
+        px(ctx, 107, 98, 7, 6, '#d99148', S);
+        px(ctx, 112, 95, 4, 4, '#d99148', S);
+      }
     }
   }
 

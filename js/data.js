@@ -31,6 +31,12 @@
       fishPool: ['minnow', 'crucian', 'mandarin_fish', 'marsh_snail', 'sweetfish'],
       wildlifePool: ['sparrow', 'squirrel', 'firefly', 'water_deer', 'otter', 'owl'],
       ambientPreset: { fire: 0.65, water: 0.45, wind: 0.35, rain: 0.5, nature: 0.45, music: 0.3 },
+      viewpoint: {
+        x: 2320,
+        y: 440,
+        title: '홍천 강변 굽이 절벽 전망대',
+        vistaDesc: '발아래 에메랄드빛 홍천강 물굽이와 겹겹이 펼쳐진 강원도 산그리메가 한눈에 내려다보이는 절경 포인트입니다.'
+      },
       desc: '넓은 강변 자갈밭과 우거진 소나무 숲이 어우러진 대표적인 노지입니다. 새벽녘이면 강물 위로 자욱한 물안개가 피어올라 몽환적인 풍경을 선사합니다.'
     },
     {
@@ -58,6 +64,12 @@
       fishPool: ['minnow', 'crucian', 'rainbow_trout', 'marsh_snail'],
       wildlifePool: ['sparrow', 'squirrel', 'fox', 'owl', 'roe_deer', 'firefly'],
       ambientPreset: { fire: 0.65, water: 0.2, wind: 0.55, rain: 0.5, nature: 0.6, music: 0.35 },
+      viewpoint: {
+        x: 2340,
+        y: 430,
+        title: '원대리 순백 자작나무 언덕 마루',
+        vistaDesc: '수만 그루의 하얀 자작나무 숲 바다 위로 황금빛 빛내림과 숲속 호수가 반짝이는 숨 막히는 비경입니다.'
+      },
       desc: '순백의 자작나무 기둥이 끝없이 이어진 숲속 비경입니다. 천연 착화제인 자작나무 껍질과 능이버섯이 자라며 감성 스몰웨딩 명소로도 손꼽힙니다.'
     },
     {
@@ -85,6 +97,12 @@
       fishPool: ['marsh_snail', 'minnow', 'mountain_trout', 'mandarin_fish', 'sweetfish'],
       wildlifePool: ['otter', 'firefly', 'water_deer', 'kingfisher', 'owl', 'squirrel'],
       ambientPreset: { fire: 0.65, water: 0.65, wind: 0.3, rain: 0.55, nature: 0.5, music: 0.3 },
+      viewpoint: {
+        x: 2380,
+        y: 460,
+        title: '동강 어라연 기암절벽 전망 바위',
+        vistaDesc: '깎아지른 기암괴석 협곡 사이로 비취색 소(沼)와 2단 폭포가 쏟아지는 영월 최고의 절경입니다.'
+      },
       desc: '맑은 옥빛 계곡물이 이끼 낀 거대 바위 사이를 흐르는 깊은 오지입니다. 타프 아래서 즐기는 우중캠핑의 운치가 일품입니다.'
     },
     {
@@ -112,6 +130,12 @@
       fishPool: ['clam', 'goby', 'black_porgy', 'flounder', 'sea_bass'],
       wildlifePool: ['seagull', 'sand_crab', 'fox', 'otter', 'sparrow'],
       ambientPreset: { fire: 0.65, water: 0.7, wind: 0.45, rain: 0.45, nature: 0.35, music: 0.35 },
+      viewpoint: {
+        x: 2360,
+        y: 1120,
+        title: '할미할아비바위 서해 낙조 갯바위',
+        vistaDesc: '수평선 너머 두 바위섬 사이로 붉은 태양과 은하수가 바다를 물들이는 서해안 제1경입니다.'
+      },
       desc: '해송 방풍림 바로 앞 고운 모래사장에 박지를 구축하는 해변 노지입니다. 유목의 청록빛 불꽃과 바지락 해루질, 감성돔 바다낚시를 즐겨보세요.'
     },
     {
@@ -139,6 +163,12 @@
       fishPool: ['crucian', 'rainbow_trout', 'golden_carp'],
       wildlifePool: ['roe_deer', 'owl', 'fox', 'mountain_goat', 'firefly', 'sparrow'],
       ambientPreset: { fire: 0.7, water: 0.15, wind: 0.6, rain: 0.4, nature: 0.45, music: 0.4 },
+      viewpoint: {
+        x: 2350,
+        y: 390,
+        title: '멍에전망대 해발 1,100m 운해 능선',
+        vistaDesc: '구름 바다 위로 풍력발전기가 천천히 돌고 밤이면 머리 위로 은하수 아치가 걸리는 천상의 뷰포인트입니다.'
+      },
       desc: '해발 1,100m 구름 위 고원 박지입니다. 밤이면 은하수가 손에 잡힐 듯 쏟아지며 연인·가족과 별자리를 관측하기 가장 아름다운 곳입니다.'
     },
     {
@@ -166,6 +196,12 @@
       fishPool: ['smelt', 'mountain_trout', 'rainbow_trout', 'golden_carp'],
       wildlifePool: ['white_fox', 'mountain_goat', 'owl', 'roe_deer', 'squirrel'],
       ambientPreset: { fire: 0.8, water: 0.25, wind: 0.55, rain: 0.3, nature: 0.25, music: 0.4 },
+      viewpoint: {
+        x: 2360,
+        y: 420,
+        title: '선자령 백두대간 상고대 설원 정상',
+        vistaDesc: '끝없이 펼쳐진 순백의 눈꽃 능선 너머 동해 바다까지 시야가 트이는 겨울 백패커의 성지입니다.'
+      },
       desc: '순백의 설원 위에서 화목난로 연통 연기를 피워 올리는 동계 설중캠핑의 끝판왕 노지입니다.'
     }
   ];
@@ -312,6 +348,19 @@
       accent: '#f5d278',
       pattern: 'starlight',
       desc: '깊은 밤하늘 색 원단에 황금빛 별자리 패턴이 은은하게 수놓아진 최고급 한정판 디자인 스킨입니다.'
+    },
+    {
+      id: 'galactic_ufo',
+      name: '제타 성운 UFO 홀로그램 스킨',
+      price: 150,
+      defaultOwned: false,
+      icon: '🛸',
+      base: '#1f3a52',
+      shade: '#141f36',
+      light: '#38d9a9',
+      accent: '#da77f2',
+      pattern: 'galactic',
+      desc: '불시착한 외계인 백패커에게 따뜻한 음식을 대접하면 선물 받는 초희귀 오로라 홀로그램 텐트 스킨입니다!'
     }
   ];
 
@@ -674,6 +723,106 @@
       defaultOwned: false,
       icon: '🎣',
       desc: '코르크 그립과 우드 릴시트가 빛나는 명품 계류·바다 루어대입니다. 입질 대기가 단축되고 산천어·감성돔·황금잉어 확률이 상승합니다.'
+    },
+    {
+      id: 'martin_guitar',
+      name: '마틴 백패커 트래블 통기타 (Martin Backpacker)',
+      category: 'tool',
+      placeable: false,
+      price: 0,
+      defaultOwned: true,
+      icon: '🎸',
+      desc: '슬림한 원목 바디로 백패커들에게 사랑받는 실존 여행용 어쿠스틱 기타입니다. 모닥불 앞에서 연주해 평온·호감도를 채우고 반딧불이를 불러모읍니다!'
+    },
+    {
+      id: 'sony_radio',
+      name: '소니 ICF-5900 스카이센서 단파 라디오 (Sony ICF-5900)',
+      category: 'tool',
+      placeable: false,
+      price: 0,
+      defaultOwned: true,
+      icon: '📻',
+      desc: '아날로그 튜닝 다이얼로 심야 FM, 산악 기상청, 노지 분실물 방송, 그리고 미확인 심우주 외계 신호까지 수신하는 명기 라디오입니다.'
+    },
+    {
+      id: 'metal_detector',
+      name: '마인랩 뱅퀴시 540 금속탐지기 (Minelab Vanquish 540)',
+      category: 'tool',
+      placeable: false,
+      price: 36,
+      defaultOwned: false,
+      icon: '📡',
+      desc: '수풀과 모래 밑에 묻힌 24K 금반지, 분실 지갑, 운석, 심지어 누군가 숨겨둔 RTX 5090까지 거리별 비프음으로 정밀 추적합니다!'
+    },
+    {
+      id: 'jeep_awning',
+      name: '아르보레아 지프 사이드 어닝 & 황동 LED바 (Jeep Awning)',
+      category: 'tool',
+      placeable: false,
+      price: 64,
+      defaultOwned: false,
+      icon: '🚙',
+      desc: '내 1996 지프 체로키 XJ 루프랙 옆으로 270도 감성 카키 어닝과 따뜻한 LED 바를 펼쳐 차박 라운지를 완성합니다! (차량 주변 우중 보호 & 온기 증가)'
+    },
+    {
+      id: 'jeep_rooftop',
+      name: '아이캠퍼 스카이캠프 3.0 루프탑 텐트 (iKamper Skycamp)',
+      category: 'tool',
+      placeable: false,
+      price: 110,
+      defaultOwned: false,
+      icon: '🏕️',
+      desc: '지프 체로키 지붕 위에 장착되는 하드쉘 확장형 루프탑 텐트와 사다리입니다! 박지 품격과 가족 캠핑 안락함이 대폭 상승합니다.'
+    },
+    {
+      id: 'jeep_inverter',
+      name: '에코플로우 델타 프로 3600Wh 파워뱅크 (EcoFlow Delta Pro)',
+      category: 'tool',
+      placeable: false,
+      price: 54,
+      defaultOwned: false,
+      icon: '⚡',
+      desc: '220V 고출력 인버터 내장 인산철 파워뱅크입니다! 후레쉬 자동 무선 충전은 물론, 노지에서 주운 RTX 5090까지 풀로드 구동시킵니다!'
+    },
+    {
+      id: 'alien_lantern',
+      name: '제타 성운 반중력 플라즈마 오브 랜턴',
+      category: 'light',
+      placeable: true,
+      radius: 22,
+      lightRadius: 350,
+      warmthAura: 20,
+      comfortBonus: 32,
+      price: 0,
+      defaultOwned: false,
+      color: '#38d9a9',
+      icon: '🛸',
+      desc: '길 잃은 외계인 백패커가 보답으로 주고 간 미지의 반중력 구체 랜턴입니다. 공중에 둥둥 떠서 신비로운 민트·오로라 빛으로 밤을 밝힙니다!'
+    },
+    {
+      id: 'rtx5090_rig',
+      name: '지프 인버터 직결 GeForce RTX 5090 난방·채굴 리그',
+      category: 'light',
+      placeable: true,
+      radius: 24,
+      lightRadius: 195,
+      warmthAura: 35,
+      comfortBonus: 25,
+      price: 0,
+      defaultOwned: false,
+      color: '#74b816',
+      icon: '🖥️',
+      desc: '산속에서 발굴한 RTX 5090을 파워뱅크에 직결한 괴물 캠핑 난방기(?)입니다! 600W 풀로드 온기로 영하의 밤을 훈훈하게 데우며 주기적으로 평온 포인트를 채굴합니다!'
+    },
+    {
+      id: 'golden_axe',
+      name: '산신령의 황금 그란포스 명장 도끼',
+      category: 'tool',
+      placeable: false,
+      price: 0,
+      defaultOwned: false,
+      icon: '✨',
+      desc: '새벽 물안개 속 산신령에게 정직함을 인정받아 하사받은 전설의 순금 도끼입니다. 원목 채집량 3배 & 야간 멧돼지를 단 한 방에 물리칩니다!'
     }
   ];
 
@@ -1086,6 +1235,126 @@
     snow: { name: '설중캠핑 (함박눈)', icon: '❄️', nightIcon: '❄️', desc: '세상이 고요해질 만큼 포근히 내려앉는 눈' }
   };
 
+  // ==========================================================================
+  // 기상천외 노지 초희귀 발굴물 & 양심 선택 이벤트 DB (RTX 5090 · 돈지갑 · 금반지 · 산삼 · 운석)
+  // ==========================================================================
+  const TREASURES = [
+    {
+      id: 'rtx_5090',
+      name: '방수 펠리칸 백에 숨겨진 GeForce RTX 5090 FE',
+      icon: '🖥️',
+      rarity: 5,
+      headline: '헐?! 수풀 바위 틈에서 미개봉 [GeForce RTX 5090 파운더스 에디션] 박스를 발견했습니다!!',
+      desc: '방수 지퍼백 안쪽에 쪽지가 붙어 있습니다: "여보 미안해... 보너스 탄 걸로 몰래 샀어. 다음 주 솔로캠핑 와서 챙겨갈게..." 어떡할까요?!',
+      optionHonest: {
+        label: '📢 라디오 분실물 방송으로 유부남 주인 찾아 돌려주기',
+        sub: '눈물 흘리는 주인 캠퍼의 사례금 (+120 평온 P · 서연 호감도 +22% · 통삼겹 2팩 선물!)'
+      },
+      optionKeep: {
+        label: '🔌 내 박지 에코플로우/지프 인버터에 꽂아 난방 & 채굴기로 쓰기!',
+        sub: '설치형 기어 [RTX 5090 난방·채굴 리그] 영구 획득! (풀로드 발열 난방 + 자동 포인트 채굴!)'
+      }
+    },
+    {
+      id: 'lost_wallet',
+      name: '오만원권이 두툼하게 든 악어가죽 돈지갑',
+      icon: '👛',
+      rarity: 4,
+      headline: '자갈밭 사이에서 오만원권 다발이 꽉 찬 두툼한 가죽 돈지갑을 주웠습니다!',
+      desc: '안에는 신분증과 가족사진, 현금 다발이 들어 있습니다. 아무도 보는 사람이 없는 고요한 노지... 당신의 선택은?',
+      optionHonest: {
+        label: '🚔 관할 파출소 유실물 센터에 정직하게 신고하기',
+        sub: '뿌듯한 선행! 지갑 주인의 감사 편지 & 사례금 (+95 평온 P · 서연 호감도 +18% · 자연친화도 +20)'
+      },
+      optionKeep: {
+        label: '🤫 "주운 사람이 임자지..." 슬쩍 비상금으로 챙기기',
+        sub: '즉시 +70 평온 P 획득! (단, 모닥불을 볼 때마다 양심이 살짝 콕콕 찔려 평온도 -12)'
+      }
+    },
+    {
+      id: 'gold_ring',
+      name: '낙엽 아래 반짝이는 24K 순금 쌍가락지 (금반지)',
+      icon: '💍',
+      rarity: 4,
+      headline: '흙 속에서 영롱한 황금빛을 내뿜는 묵직한 [24K 순금 반지]를 발견했습니다!',
+      desc: '반지 안쪽에 "백년해로 1984"라는 정겨운 각인이 새겨져 있습니다. 계곡물에 손 씻다 흘리신 걸까요?',
+      optionHonest: {
+        label: '💌 마을 이장님·분실물 센터를 통해 어르신 부부 찾아드리기',
+        sub: '노부부의 감동 사례 (+110 평온 P · 서연 호감도 +25% · 게이샤 원두 3봉 선물!)'
+      },
+      optionKeep: {
+        label: '💰 읍내 금은방 시세로 현금화하기',
+        sub: '즉시 +78 평온 P 획득! (평온도 -10)'
+      }
+    },
+    {
+      id: 'wild_ginseng',
+      name: '백 년 묵은 심마니 천종산삼',
+      icon: '🌿',
+      rarity: 5,
+      headline: '심봤다아—!! 깊은 숲 그늘 이끼 아래서 영험한 [백 년 묵은 천종산삼]을 발견했습니다!!',
+      desc: '은은한 산삼 향기가 온 숲에 퍼집니다. 그 자리에서 달여 마시거나 가족 보양식으로 나눌 수 있습니다!',
+      optionHonest: {
+        label: '🍵 가족·연인과 함께 경건하게 달여 마시기',
+        sub: '체력·온기·포만·평온 100% 완충 + 서연 호감도 +15% + 평온 +85 P!'
+      },
+      optionKeep: {
+        label: '🏺 약초 도감 등록 & 귀한 산삼주 담그기',
+        sub: '평온 +95 P + 자연친화도 +25 획득!'
+      }
+    },
+    {
+      id: 'star_meteorite',
+      name: '은하수에서 떨어진 영롱한 별똥별 운석 조각',
+      icon: '☄️',
+      rarity: 5,
+      headline: '땅이 살짝 움푹 패인 자리에서 푸른 오로라 빛이 감도는 [별똥별 운석 조각]을 주웠습니다!',
+      desc: '만지면 미세한 우주 진동이 느껴집니다. 밤하늘 어딘가의 외계 문명이 이 신호를 추적하고 있을지도 모릅니다!',
+      optionHonest: {
+        label: '🛸 하늘을 향해 운석 파동 신호 보내기 (외계인 캠퍼 호출!)',
+        sub: '평온 +75 P + 오늘 밤 숲가에 [길 잃은 외계인 UFO] 즉시 출현!!'
+      },
+      optionKeep: {
+        label: '✨ 천문 도감에 전설 표본으로 소장하기',
+        sub: '평온 +95 P + 별자리 관측 숙련도 대폭 상승!'
+      }
+    }
+  ];
+
+  // ==========================================================================
+  // 소니 ICF-5900 아날로그 단파 라디오 주파수 채널 4종
+  // ==========================================================================
+  const RADIO_CHANNELS = [
+    {
+      id: 'fm_cozy',
+      freq: '89.1 MHz',
+      name: '솔바람 심야 캠핑 FM',
+      icon: '🎵',
+      desc: '잔잔한 통기타 선율과 전국 솔로 캠퍼들의 엽서 사연이 흘러나옵니다. (청취 시 평온 회복)'
+    },
+    {
+      id: 'am_lost',
+      freq: '96.3 MHz',
+      name: '강원·충남 노지 분실물 레이더 방송',
+      icon: '📢',
+      desc: '누군가 노지에 흘리고 간 금반지·돈지갑·비상금 RTX 5090의 대략적인 방위 힌트를 알려줍니다!'
+    },
+    {
+      id: 'wx_noaa',
+      freq: '104.5 MHz',
+      name: '산악 기상청 & 물안개 예보관',
+      icon: '🌤️',
+      desc: '현재 고도의 기압골을 분석해 다가올 날씨와 새벽 물안개·은하수 유성우 관측 적기를 안내합니다.'
+    },
+    {
+      id: 'sw_alien',
+      freq: '133.7 MHz',
+      name: '미확인 심우주 괴전파 대역',
+      icon: '🛸',
+      desc: '치지직... 삐리리... 밤하늘 너머 외계 탐사선과 교신하여 길 잃은 외계인 UFO 착륙을 유도합니다!'
+    }
+  ];
+
   window.NojiData = {
     SPOTS,
     ITEMS,
@@ -1098,6 +1367,8 @@
     STARS,
     MASTERIES,
     SEASONS,
-    WEATHER_INFO
+    WEATHER_INFO,
+    TREASURES,
+    RADIO_CHANNELS
   };
 })();

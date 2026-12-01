@@ -714,6 +714,109 @@
           osc.stop(now + 0.12);
           break;
         }
+        case 'detectorSlow':
+        case 'detectorFast': {
+          const fast = type === 'detectorFast';
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(fast ? 1680 : 1040, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(fast ? 0.11 : 0.07, now + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + (fast ? 0.065 : 0.09));
+          osc.connect(gain).connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + 0.10);
+          break;
+        }
+        case 'ufoHum': {
+          const osc = ctx.createOscillator();
+          const lfo = ctx.createOscillator();
+          const lfoGain = ctx.createGain();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(420, now);
+          osc.frequency.linearRampToValueAtTime(620, now + 0.55);
+          lfo.frequency.value = 9;
+          lfoGain.gain.value = 55;
+          lfo.connect(lfoGain).connect(osc.frequency);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.14, now + 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+          osc.connect(gain).connect(this.masterGain);
+          lfo.start(now);
+          osc.start(now);
+          lfo.stop(now + 0.68);
+          osc.stop(now + 0.68);
+          break;
+        }
+        case 'cameraShutter': {
+          const src = ctx.createBufferSource();
+          src.buffer = this.pinkBuffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 2400;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+          src.connect(filter).connect(gain).connect(this.masterGain);
+          src.start(now);
+          src.stop(now + 0.06);
+          this._pluckNote(1174.66, now + 0.06, 0.25, 0.06);
+          break;
+        }
+        case 'dogBark': {
+          [0, 0.15].forEach((off) => {
+            const t = now + off;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(340, t);
+            osc.frequency.exponentialRampToValueAtTime(490, t + 0.04);
+            osc.frequency.exponentialRampToValueAtTime(190, t + 0.11);
+            gain.gain.setValueAtTime(0.16, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+            osc.connect(gain).connect(this.masterGain);
+            osc.start(t);
+            osc.stop(t + 0.13);
+          });
+          break;
+        }
+        case 'radioStatic': {
+          const src = ctx.createBufferSource();
+          src.buffer = this.pinkBuffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(900, now);
+          filter.frequency.linearRampToValueAtTime(2100, now + 0.22);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.11, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+          src.connect(filter).connect(gain).connect(this.masterGain);
+          src.start(now);
+          src.stop(now + 0.26);
+          break;
+        }
+        case 'guitarStrum': {
+          const chords = [
+            [261.63, 329.63, 392.00, 523.25, 587.33],
+            [196.00, 246.94, 293.66, 392.00, 587.33],
+            [220.00, 261.63, 329.63, 392.00, 493.88],
+            [174.61, 261.63, 349.23, 440.00, 523.25]
+          ];
+          this._chordIdx = ((this._chordIdx || 0) + 1) % chords.length;
+          const notes = chords[this._chordIdx];
+          notes.forEach((f, idx) => {
+            this._pluckNote(f, now + idx * 0.045, 2.2, 0.11);
+          });
+          break;
+        }
+        case 'spiritChime': {
+          [523.25, 659.25, 783.99, 1046.50, 1318.51].forEach((f, i) => {
+            this._pluckNote(f, now + i * 0.09, 1.8, 0.09);
+          });
+          break;
+        }
         case 'pickup':
         default: {
           this._pluckNote(587.33, now, 0.45, 0.09);

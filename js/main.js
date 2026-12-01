@@ -71,6 +71,15 @@
         return;
       }
 
+      if (world.vistaState && world.vistaState.active) {
+        if (!e.repeat && (e.code === 'Escape' || e.code === 'Space')) {
+          e.preventDefault();
+          ui.closeVistaScene();
+          ui.updateHUD();
+        }
+        return;
+      }
+
       NojiInput.keys[e.code] = true;
       if (e.repeat) return;
 
@@ -109,6 +118,20 @@
         return;
       }
 
+      if (e.code === 'KeyG') {
+        audio.init();
+        world.strumCampGuitar();
+        ui.updateHUD();
+        return;
+      }
+
+      if (e.code === 'KeyM') {
+        audio.init();
+        world.toggleMetalDetector();
+        ui.updateHUD();
+        return;
+      }
+
       const modalHotkeys = {
         Digit1: 'bag',
         Digit2: 'cook',
@@ -116,7 +139,8 @@
         Digit4: 'map',
         Digit5: 'stars',
         Digit6: 'compendium',
-        Digit7: 'heroine'
+        Digit7: 'heroine',
+        Digit8: 'radio'
       };
       if (modalHotkeys[e.code]) {
         audio.init();
@@ -164,7 +188,7 @@
       // 모바일 터치는 아래 touchstart 반반(좌: 다이나믹 조이스틱 / 우: 액션) 로직에서 처리
       if (e.pointerType === 'touch') return;
       if (e.button === 2) return;
-      if (world.icuState.active || world.weddingState.active) return;
+      if (world.icuState.active || world.weddingState.active || world.vistaState?.active) return;
       audio.init();
 
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
@@ -180,6 +204,28 @@
         world.placement.y = wy;
         world.confirmPlacement();
         ui.updateHUD();
+        return;
+      }
+
+      // 1.5) UFO 외계인 · 물안개 산신령 · 유기견 초코 · 보물 · 절경 전망대 클릭!
+      if (world.ufoEvent && world.ufoEvent.active && Math.hypot(world.ufoEvent.alienX - wx, (world.ufoEvent.alienY - 24) - wy) < 70) {
+        world.movePlayerTo(world.ufoEvent.alienX + 36, world.ufoEvent.alienY + 8, () => world.interactUFO());
+        return;
+      }
+      if (world.spiritEvent && world.spiritEvent.active && Math.hypot(world.spiritEvent.x - wx, (world.spiritEvent.y - 30) - wy) < 75) {
+        world.movePlayerTo(world.spiritEvent.x - 42, world.spiritEvent.y + 8, () => world.interactSpirit());
+        return;
+      }
+      if (world.strayDogEvent && world.strayDogEvent.active && Math.hypot(world.strayDogEvent.x - wx, (world.strayDogEvent.y - 16) - wy) < 55) {
+        world.movePlayerTo(world.strayDogEvent.x - 32, world.strayDogEvent.y + 6, () => world.adoptStrayDog());
+        return;
+      }
+      if (world.treasureSpot && world.treasureSpot.active && world.treasureSpot.uncovered && Math.hypot(world.treasureSpot.x - wx, world.treasureSpot.y - wy) < 52) {
+        world.movePlayerTo(world.treasureSpot.x, world.treasureSpot.y + 8, () => world.interactTreasure());
+        return;
+      }
+      if (world.viewpoint && Math.hypot(world.viewpoint.x - wx, (world.viewpoint.y - 14) - wy) < 72) {
+        world.movePlayerTo(world.viewpoint.x, world.viewpoint.y + 12, () => world.openScenicVista());
         return;
       }
 
@@ -331,7 +377,7 @@
     canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
       if (window.NojiTitleScene && window.NojiTitleScene.active) return;
-      if (world.icuState.active || world.weddingState.active || ui.activeModal) return;
+      if (world.icuState.active || world.weddingState.active || world.vistaState?.active || ui.activeModal) return;
       audio.init();
 
       // 장비 피칭/배치 모드일 때는 터치한 지점에 바로 장비 설치
@@ -522,7 +568,7 @@
         return;
       }
 
-      if ((tgt.closest('#intro-overlay') || tgt.closest('#icu-overlay') || tgt.closest('#wedding-overlay')) && !tgt.closest('button')) {
+      if ((tgt.closest('#intro-overlay') || tgt.closest('#icu-overlay') || tgt.closest('#wedding-overlay') || tgt.closest('#vista-overlay')) && !tgt.closest('button')) {
         e.preventDefault();
       }
     }, { passive: false });

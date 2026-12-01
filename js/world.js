@@ -44,13 +44,25 @@
       this.floatingTexts = [];
       this.footprints = [];
 
-      // 동행 중인 히로인 서연 & 아이 하늘이 런타임 엔티티
+      // 동행 중인 히로인 서연 & 아이 하늘이 & 캠핑 반려견 초코 런타임 엔티티
       this.seoyeonEntity = null;
       this.childEntity = null;
+      this.dogEntity = null;
+
+      // 절경 전망대 · 보물/분실물 · 심야 UFO · 유기견 · 물안개 산신령 이벤트 상태
+      this.viewpoint = null;
+      this.vistaState = { active: false };
+      this.treasureSpot = null;
+      this.pendingTreasure = null;
+      this.detectorOn = false;
+      this.ufoEvent = null;
+      this.strayDogEvent = null;
+      this.spiritEvent = null;
 
       // 야간 맹수 습격 미션
       this.threat = null;
       this.axeSwingTimer = 0;
+      this.guitarTimer = 0;
       this.hurtFlashTimer = 0;
       this.screenShake = 0;
 
@@ -67,7 +79,9 @@
         bobberX: 0,
         bobberY: 0,
         timer: 0,
-        fishId: null
+        fishId: null,
+        gaugePos: 0.5,
+        gaugeDir: 1
       };
 
       this.placement = {
@@ -86,16 +100,21 @@
       };
 
       this.timers = {
-        forageSpawn: 8,
+        forageSpawn: 22,
         wildlifeSpawn: 10,
         weatherRoll: 115,
         autoSave: 15,
         aiThink: 1.5,
         serenityTick: 2.0,
         footprint: 0,
-        nightThreat: 28,
-        npcSpawn: 14,
-        heroineHelp: 25
+        nightThreat: 32,
+        npcSpawn: 16,
+        heroineHelp: 25,
+        detectorBeep: 0,
+        rtxMine: 14,
+        specialEvent: 26,
+        dogSniff: 20,
+        guitarCooldown: 0
       };
 
       this._remindedFlashlightTonight = false;
@@ -108,6 +127,10 @@
       this.onWedding = null;
       this.onOpenNPC = null;
       this.onOpenHeroine = null;
+      this.onOpenVista = null;
+      this.onOpenTreasure = null;
+      this.onOpenUFO = null;
+      this.onOpenSpirit = null;
     }
 
     _createDefaultState() {
@@ -182,17 +205,24 @@
           ]
         },
 
-        // 히로인 한서연 인연 · 결혼 · 아이 교육 상태
+        // 히로인 한서연 인연 · 결혼 · 아이 교육 · 반려견 초코 상태
         family: {
           metSeoyeon: false,
           affection: 0,
           companionActive: false,
           married: false,
           hasChild: false,
+          hasDog: false,
+          dogName: '초코',
           coupleMissionsDone: {},
           childStep: 1,
           childGraduated: false
         },
+
+        // 절경 뷰포인트 필름 사진첩 & 보물 발견 도감
+        photoAlbum: [],
+        vistasSeen: {},
+        treasuresFound: {},
 
         player: {
           x: CAMP_CENTER.x - 10,
@@ -261,6 +291,9 @@
           this.state.ownedSkins = Object.assign(def.ownedSkins, parsed.ownedSkins || {});
           this.state.family = Object.assign(def.family, parsed.family || {});
           this.state.family.coupleMissionsDone = Object.assign({}, parsed.family?.coupleMissionsDone || {});
+          this.state.photoAlbum = Array.isArray(parsed.photoAlbum) ? parsed.photoAlbum : [];
+          this.state.vistasSeen = Object.assign({}, parsed.vistasSeen || {});
+          this.state.treasuresFound = Object.assign({}, parsed.treasuresFound || {});
           this.state.compendium = Object.assign(def.compendium, parsed.compendium || {});
           this.state.player = Object.assign(def.player, parsed.player || {});
           this.state.player.pose = 'stand';
@@ -338,6 +371,11 @@
       this.state = this._createDefaultState();
       this.threat = null;
       this.npcVisit = null;
+      this.ufoEvent = null;
+      this.spiritEvent = null;
+      this.strayDogEvent = null;
+      this.pendingTreasure = null;
+      this.vistaState.active = false;
       this.icuState.active = false;
       this.weddingState.active = false;
       this.buildSpotWorld(this.state.currentSpotId);
@@ -423,6 +461,9 @@
       this.footprints = [];
       this.threat = null;
       this.npcVisit = null;
+      this.ufoEvent = null;
+      this.spiritEvent = null;
+      this.strayDogEvent = null;
       this.state.player.inJeep = false;
       this.cancelFishing();
 
@@ -430,6 +471,20 @@
       while (this.getWaterFactor(this.jeep.x, this.jeep.y) > -0.3 && this.jeep.y > 380) {
         this.jeep.y -= 45;
       }
+
+      // 각 노지별 고유 절경 전망대(Scenic Viewpoint) 위치 확정
+      const vpCfg = spot.viewpoint || { x: 2320, y: 440, title: `${spot.name} 비경 전망대`, vistaDesc: spot.desc };
+      let vpX = vpCfg.x;
+      let vpY = vpCfg.y;
+      while (this.getWaterFactor(vpX, vpY) > 0.02 && vpY > 240) {
+        vpY -= 40;
+      }
+      this.viewpoint = {
+        x: vpX,
+        y: vpY,
+        title: vpCfg.title,
+        vistaDesc: vpCfg.vistaDesc
+      };
 
       const treeCount = spot.waterType === 'beach' ? 58 : 96;
       for (let i = 0; i < treeCount * 4 && this.trees.length < treeCount; i++) {
@@ -441,6 +496,7 @@
         if (spot.waterType === 'beach' && wf > -0.95) continue;
         if (dist(tx, ty, CAMP_CENTER.x, CAMP_CENTER.y) < 330) continue;
         if (dist(tx, ty, this.jeep.x, this.jeep.y) < 190) continue;
+        if (dist(tx, ty, this.viewpoint.x, this.viewpoint.y) < 150) continue;
 
         let tooClose = false;
         for (const t of this.trees) {
@@ -471,6 +527,7 @@
         if (wf > 0.32) continue;
         if (dist(rx, ry, CAMP_CENTER.x, CAMP_CENTER.y) < 290) continue;
         if (dist(rx, ry, this.jeep.x, this.jeep.y) < 170) continue;
+        if (dist(rx, ry, this.viewpoint.x, this.viewpoint.y) < 130) continue;
 
         this.rocks.push({
           x: rx,
@@ -481,13 +538,22 @@
         });
       }
 
-      for (let i = 0; i < 22; i++) this._spawnForageNode();
+      // 줍줍 피로도 완전 제거: 바닥 채집물은 숲 가장자리 자연 군락 5개만 깔끔하게 생성!
+      for (let i = 0; i < 5; i++) this._spawnForageNode();
       for (let i = 0; i < 4; i++) this._spawnWildlife();
 
-      // 동행 중인 서연이 & 결혼 후 아이 하늘이 위치 동기화
+      // 맵 어딘가에 숨겨진 초희귀 분실물/보물(RTX 5090, 돈지갑, 금반지, 산삼, 운석) 1개 배치!
+      this._spawnTreasureSpot();
+
+      // 동행 중인 서연이 & 결혼 후 아이 하늘이 & 반려견 초코 위치 동기화
       this._syncFamilyEntities();
 
-      this.timers.npcSpawn = 10 + Math.random() * 12;
+      // 아직 반려견이 없으면 45% 확률로 숲가에 유기견 초코 첫 만남 이벤트 대기
+      if (!this.state.family.hasDog && Math.random() < 0.45) {
+        this.spawnStrayDog(true);
+      }
+
+      this.timers.npcSpawn = 12 + Math.random() * 14;
 
       if (!this.isWalkable(this.state.player.x, this.state.player.y)) {
         this.state.player.x = CAMP_CENTER.x;
@@ -522,6 +588,20 @@
         };
       } else {
         this.childEntity = null;
+      }
+
+      if (fam.hasDog) {
+        this.dogEntity = {
+          x: CAMP_CENTER.x - 75,
+          y: CAMP_CENTER.y + 68,
+          vx: 0,
+          vy: 0,
+          facing: 1,
+          pose: 'stand',
+          aiTimer: 1.8
+        };
+      } else {
+        this.dogEntity = null;
       }
     }
 
@@ -734,6 +814,71 @@
           } else {
             ch.vx = 0;
             ch.vy = 0;
+          }
+        }
+      }
+
+      // 3) 구조한 캠핑 반려견 「초코」 AI (보물 냄새 추적 · 맹수 조기 경보 · 화로 옆 낮잠!)
+      if (this.dogEntity && fam.hasDog) {
+        const dg = this.dogEntity;
+        dg.aiTimer -= dt;
+        this.timers.dogSniff -= dt;
+
+        const dOwner = dist(dg.x, dg.y, p.x, p.y);
+        if (dOwner > 195) {
+          dg.pose = 'walk';
+          dg.vx = ((p.x - 36 - dg.x) / dOwner) * 195;
+          dg.vy = ((p.y + 22 - dg.y) / dOwner) * 195;
+          dg.facing = dg.vx >= 0 ? 1 : -1;
+        } else if (this.timers.dogSniff <= 0 && this.treasureSpot && this.treasureSpot.active && !this.treasureSpot.uncovered) {
+          this.timers.dogSniff = 28 + Math.random() * 14;
+          const dxT = this.treasureSpot.x - dg.x;
+          const dyT = this.treasureSpot.y - dg.y;
+          const dT = Math.hypot(dxT, dyT);
+          dg.facing = dxT >= 0 ? 1 : -1;
+          if (dT < 170) {
+            this.treasureSpot.uncovered = true;
+            window.NojiAudio.playSfx('dogBark');
+            this.spawnFloatingText(dg.x, dg.y - 48, '🐕 멍멍!! 초코가 땅속 보물을 파냈어요!!', '#ffe066');
+            this.notify('🐕 초코가 앞발로 흙을 파헤쳐 반짝이는 보물/분실물을 찾아냈습니다!!');
+          } else {
+            dg.vx = (dxT / dT) * 125;
+            dg.vy = (dyT / dT) * 125;
+            dg.aiTimer = 2.2;
+            window.NojiAudio.playSfx('dogBark');
+            const dirStr = `${dyT < -80 ? '북' : (dyT > 80 ? '남' : '')}${dxT < -80 ? '서' : (dxT > 80 ? '동' : '')}` || '근처';
+            this.spawnFloatingText(dg.x, dg.y - 46, `🐕 킁킁! (${dirStr}쪽 냄새 추적!)`, '#ffd8a8');
+          }
+        } else if (dg.aiTimer <= 0) {
+          dg.aiTimer = 2.4 + Math.random() * 3.0;
+          const litFire = this.getPlacedGearList().find((g) => this.getGearInfo(g.gearId)?.category === 'fire' && g.lit);
+          if (litFire && dist(p.x, p.y, litFire.x, litFire.y) < 170 && Math.random() < 0.48) {
+            dg.vx = 0;
+            dg.vy = 0;
+            dg.pose = 'sleep';
+          } else if (Math.random() < 0.45) {
+            dg.vx = 0;
+            dg.vy = 0;
+            dg.pose = 'stand';
+            dg.facing = p.x >= dg.x ? 1 : -1;
+          } else {
+            dg.pose = 'walk';
+            const ang = Math.random() * Math.PI * 2;
+            dg.vx = Math.cos(ang) * 90;
+            dg.vy = Math.sin(ang) * 90;
+            dg.facing = dg.vx >= 0 ? 1 : -1;
+          }
+        }
+
+        if (dg.pose !== 'sleep' && Math.hypot(dg.vx, dg.vy) > 1) {
+          const nx = dg.x + dg.vx * dt;
+          const ny = dg.y + dg.vy * dt;
+          if (this.isWalkable(nx, ny)) {
+            dg.x = nx;
+            dg.y = ny;
+          } else {
+            dg.vx = 0;
+            dg.vy = 0;
           }
         }
       }
@@ -1203,7 +1348,8 @@
         return true;
       }
 
-      const dmg = this.state.ownedGear.hultafors_axe ? 2 : 1;
+      const hasGoldAxe = Boolean(this.state.ownedGear.golden_axe);
+      const dmg = hasGoldAxe ? 3 : (this.state.ownedGear.hultafors_axe ? 2 : 1);
       th.hp -= dmg;
       th.stunTimer = 0.85;
       th.charging = false;
@@ -1219,7 +1365,12 @@
         }
       }
 
-      this.spawnFloatingText(th.x, th.y - 88, `🪓 그란포스 도끼 강타! (-${dmg})`, '#ffd166');
+      this.spawnFloatingText(
+        th.x,
+        th.y - 88,
+        hasGoldAxe ? `✨ 산신령 금도끼 일격필살!! (-${dmg})` : `🪓 그란포스 도끼 강타! (-${dmg})`,
+        '#ffd166'
+      );
 
       if (th.hp <= 0) {
         th.active = false;
@@ -1344,12 +1495,14 @@
     // 메인 시뮬레이션 루프
     // ========================================================================
     update(dt) {
-      if (this.icuState.active || this.weddingState.active) return;
+      if (this.icuState.active || this.weddingState.active || this.vistaState.active) return;
 
       const s = this.state;
       const p = s.player;
 
       if (this.axeSwingTimer > 0) this.axeSwingTimer = Math.max(0, this.axeSwingTimer - dt);
+      if (this.guitarTimer > 0) this.guitarTimer = Math.max(0, this.guitarTimer - dt);
+      if (this.timers.guitarCooldown > 0) this.timers.guitarCooldown = Math.max(0, this.timers.guitarCooldown - dt);
       if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - dt);
       if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 1.4);
 
@@ -1388,12 +1541,16 @@
       if (p.inJeep) {
         p.flashlightBattery = Math.min(100, (p.flashlightBattery ?? 100) + dt * 25);
         p.hp = Math.min(100, (p.hp ?? 100) + dt * 12);
-      } else if (p.flashlightOn) {
-        const drain = s.ownedGear.tactical_flashlight ? 0.35 : 0.72;
-        p.flashlightBattery = Math.max(0, (p.flashlightBattery ?? 100) - drain * dt);
-        if (p.flashlightBattery <= 0) {
-          p.flashlightOn = false;
-          this.notify('🪫 후레쉬 배터리가 다 닳았습니다! 지프(🚙)에서 충전하거나 건전지를 교체하세요.');
+      } else {
+        if (s.ownedGear.jeep_inverter && this.jeep && dist(p.x, p.y, this.jeep.x, this.jeep.y) < 340) {
+          p.flashlightBattery = Math.min(100, (p.flashlightBattery ?? 100) + dt * 6);
+        } else if (p.flashlightOn) {
+          const drain = s.ownedGear.tactical_flashlight ? 0.35 : 0.72;
+          p.flashlightBattery = Math.max(0, (p.flashlightBattery ?? 100) - drain * dt);
+          if (p.flashlightBattery <= 0) {
+            p.flashlightOn = false;
+            this.notify('🪫 후레쉬 배터리가 다 닳았습니다! 지프(🚙)에서 충전하거나 건전지를 교체하세요.');
+          }
         }
       }
 
@@ -1445,6 +1602,68 @@
         }
       });
 
+      // RTX 5090 리그 & 반중력 플라즈마 랜턴 온기/채굴 시너지
+      const rtxRig = gearList.find((g) => g.gearId === 'rtx5090_rig');
+      if (rtxRig) {
+        if (dist(p.x, p.y, rtxRig.x, rtxRig.y) < 300) activeFireHeat += 32;
+        this.timers.rtxMine -= dt;
+        if (this.timers.rtxMine <= 0) {
+          this.timers.rtxMine = 14;
+          s.serenityPoints += 3;
+          this.spawnFloatingText(rtxRig.x, rtxRig.y - 44, '🖥️ RTX 5090 풀로드 채굴! (+3P · 동계 난방중)', '#94d82d');
+        }
+      }
+      gearList.forEach((g) => {
+        if (g.gearId === 'alien_lantern' && dist(p.x, p.y, g.x, g.y) < 280) {
+          activeFireHeat += 18;
+        }
+      });
+
+      // 마인랩 금속탐지기 실시간 거리 비프 레이더!
+      if (this.detectorOn && this.treasureSpot && this.treasureSpot.active) {
+        const dTr = dist(p.x, p.y, this.treasureSpot.x, this.treasureSpot.y);
+        if (!this.treasureSpot.uncovered && dTr < 115) {
+          this.treasureSpot.uncovered = true;
+          window.NojiAudio.playSfx('discover');
+          this.spawnFloatingText(this.treasureSpot.x, this.treasureSpot.y - 36, '📡 삐비비빅!! 보물 발견!!', '#ffd43b');
+          this.notify('📡 금속탐지기가 강렬하게 반응하여 숨겨진 보물/분실물을 찾아냈습니다!! [Space / 우측 터치]로 확인하세요!');
+        } else {
+          this.timers.detectorBeep -= dt;
+          if (this.timers.detectorBeep <= 0) {
+            const interval = clamp(dTr / 480, 0.16, 1.45);
+            this.timers.detectorBeep = interval;
+            window.NojiAudio.playSfx(dTr < 260 ? 'detectorFast' : 'detectorSlow');
+          }
+        }
+      }
+
+      // UFO / 산신령 / 유기견 돌발 이벤트 타이머 및 수명 관리
+      if (this.ufoEvent && this.ufoEvent.active) {
+        this.ufoEvent.life -= dt;
+        if (this.ufoEvent.life <= 0) {
+          this.ufoEvent = null;
+          this.notify('🛸 수리를 마친 소형 UFO가 밤하늘 별빛 속으로 조용히 사라졌습니다.');
+        }
+      }
+      if (this.spiritEvent && this.spiritEvent.active) {
+        this.spiritEvent.life -= dt;
+        if (this.spiritEvent.life <= 0) {
+          this.spiritEvent = null;
+        }
+      }
+
+      this.timers.specialEvent -= dt;
+      if (this.timers.specialEvent <= 0) {
+        this.timers.specialEvent = 34 + Math.random() * 25;
+        if (!this.ufoEvent && (s.timeOfDay >= 0.4 && s.timeOfDay <= 4.3) && Math.random() < 0.35) {
+          this.spawnUFOEvent();
+        } else if (!this.spiritEvent && !s.ownedGear.golden_axe && this.getDawnMistIntensity() > 0.5 && this.getWaterFactor(p.x, p.y) > -0.7 && Math.random() < 0.42) {
+          this.spawnSpiritEvent();
+        } else if (!s.family.hasDog && !this.strayDogEvent && Math.random() < 0.38) {
+          this.spawnStrayDog(false);
+        }
+      }
+
       this._updatePlayer(dt);
       this._updateFamilyAI(dt);
       this._updateThreat(dt);
@@ -1453,9 +1672,16 @@
       this._updateWildlife(dt);
 
       if (isNight && !this.threat && !(window.NojiRenderer && window.NojiRenderer.zenMode) && !p.autoCozy) {
+        const prevT = this.timers.nightThreat;
         this.timers.nightThreat -= dt;
+        // 반려견 초코가 있으면 맹수 출현 4.5초 전에 먼저 짖어서 경고!
+        if (s.family.hasDog && this.dogEntity && prevT > 4.5 && this.timers.nightThreat <= 4.5) {
+          window.NojiAudio.playSfx('dogBark');
+          this.spawnFloatingText(this.dogEntity.x, this.dogEntity.y - 46, '🐕 월월!! 숲속 맹수 접근 경보!!', '#ff922b');
+          this.notify('🐕 반려견 [초코]가 어두운 숲을 향해 사납게 짖으며 경고합니다! 지프(🚙) 위치를 미리 확인하세요!');
+        }
         if (this.timers.nightThreat <= 0) {
-          this.timers.nightThreat = 55 + Math.random() * 35;
+          this.timers.nightThreat = 58 + Math.random() * 35;
           this.spawnNightThreat();
         }
       }
@@ -1730,7 +1956,7 @@
         return;
       }
 
-      if (dist(p.x, p.y, this.jeep.x, this.jeep.y) < 135) {
+      if (this.threat && this.threat.active && dist(p.x, p.y, this.jeep.x, this.jeep.y) < 140) {
         this.interactJeep();
         return;
       }
@@ -1746,6 +1972,41 @@
           this.cancelFishing();
           this.notify('🎣 낚싯대를 거두었습니다.');
         }
+        return;
+      }
+
+      // 1) 심야 UFO 불시착 & 길 잃은 외계인 캠퍼 상호작용!
+      if (this.ufoEvent && this.ufoEvent.active && dist(p.x, p.y, this.ufoEvent.alienX, this.ufoEvent.alienY) < 130) {
+        this.interactUFO();
+        return;
+      }
+
+      // 2) 새벽 물안개 산신령 금도끼·은도끼 상호작용!
+      if (this.spiritEvent && this.spiritEvent.active && dist(p.x, p.y, this.spiritEvent.x, this.spiritEvent.y) < 135) {
+        this.interactSpirit();
+        return;
+      }
+
+      // 3) 유기견 초코 구조 상호작용!
+      if (this.strayDogEvent && this.strayDogEvent.active && dist(p.x, p.y, this.strayDogEvent.x, this.strayDogEvent.y) < 120) {
+        this.adoptStrayDog();
+        return;
+      }
+
+      // 4) 발견된 초희귀 분실물/보물 (RTX 5090 · 돈지갑 · 금반지 · 산삼 · 운석) 줍기!
+      if (this.treasureSpot && this.treasureSpot.active && dist(p.x, p.y, this.treasureSpot.x, this.treasureSpot.y) < 105) {
+        this.interactTreasure();
+        return;
+      }
+
+      // 5) 절경 전망대(Scenic Viewpoint) 감상!
+      if (this.viewpoint && dist(p.x, p.y, this.viewpoint.x, this.viewpoint.y) < 125) {
+        this.openScenicVista();
+        return;
+      }
+
+      if (dist(p.x, p.y, this.jeep.x, this.jeep.y) < 130) {
+        this.interactJeep();
         return;
       }
 
@@ -1817,11 +2078,18 @@
         return;
       }
 
-      this.notify('🌿 주변의 채집물, 지프(🚙), 화로, 체어, 서연·이웃 캠퍼를 클릭하거나 [Space]를 눌러보세요.');
+      // 화로 근처에서 빈손 액션 시 감성 통기타 코드 한 소절 연주!
+      if (this.hasLitFire() && dist(p.x, p.y, CAMP_CENTER.x + 40, CAMP_CENTER.y + 30) < 220) {
+        this.strumCampGuitar();
+        return;
+      }
+
+      this.notify('🌿 절경 전망대(📸), 라디오 주파수(📻), 통기타 연주(🎸), 모닥불·낚시를 즐겨보세요!');
     }
 
     _spawnForageNode() {
-      if (this.forageNodes.length >= 26) return;
+      // 줍줍 피로도 개선: 최대 5개의 자연스러운 숲 가장자리 군락만 유지!
+      if (this.forageNodes.length >= 5) return;
       const spot = this.getCurrentSpot();
       const pool = spot.foragePool;
       const itemId = pool[Math.floor(Math.random() * pool.length)];
@@ -1953,11 +2221,12 @@
 
         const isBirch = tree && tree.type === 'birch';
         const logId = isBirch ? 'birch_log' : 'oak_log';
-        const qty = hasProAxe ? 2 : 1;
+        const hasGoldAxe = Boolean(this.state.ownedGear.golden_axe);
+        const qty = hasGoldAxe ? 4 : (hasProAxe ? 3 : 2);
         this.addItem(logId, qty);
-        if (isBirch && Math.random() < 0.5) this.addItem('birch_bark', 1);
-        this.gainMastery('bushcraft', 14);
-        this.gainXp(10);
+        if (isBirch && Math.random() < 0.65) this.addItem('birch_bark', 2);
+        this.gainMastery('bushcraft', 16);
+        this.gainXp(12);
         const item = window.NojiData.ITEMS[logId];
         this.spawnFloatingText(this.state.player.x, this.state.player.y - 90, `🪓 ${item.name} +${qty}`, '#ffd280');
       }
@@ -1970,15 +2239,16 @@
       }
       this.useItem(logType, 1);
       const outId = logType === 'birch_log' ? 'birch_firewood' : 'firewood';
+      const hasGoldAxe = Boolean(this.state.ownedGear.golden_axe);
       const hasProAxe = Boolean(this.state.ownedGear.hultafors_axe);
-      const count = hasProAxe ? 3 : 2;
+      const count = hasGoldAxe ? 8 : (hasProAxe ? 6 : 4);
       this.addItem(outId, count);
-      this.gainMastery('bushcraft', 12);
-      this.gainXp(9);
+      this.gainMastery('bushcraft', 14);
+      this.gainXp(10);
       window.NojiAudio.playSfx('chop');
       const outInfo = window.NojiData.ITEMS[outId];
       this.spawnFloatingText(this.state.player.x, this.state.player.y - 88, `🪓 ${outInfo.name} +${count}`, '#ffb76b');
-      this.notify(`🪓 그란포스 도끼질로 [${outInfo.name} ${count}개]를 쪼갰습니다!`);
+      this.notify(`🪓 시원한 도끼질 한 번에 [${outInfo.name} ${count}개]를 넉넉히 쪼갰습니다!`);
       return true;
     }
 
@@ -2263,11 +2533,24 @@
       if (!this.fishing.active) return;
       this.fishing.timer -= dt;
 
+      if (this.fishing.phase === 'bite') {
+        this.fishing.gaugePos += (this.fishing.gaugeDir || 1) * dt * 1.65;
+        if (this.fishing.gaugePos >= 1) {
+          this.fishing.gaugePos = 1;
+          this.fishing.gaugeDir = -1;
+        } else if (this.fishing.gaugePos <= 0) {
+          this.fishing.gaugePos = 0;
+          this.fishing.gaugeDir = 1;
+        }
+      }
+
       if (this.fishing.phase === 'waiting' && this.fishing.timer <= 0) {
         this.fishing.phase = 'bite';
-        this.fishing.timer = 3.2;
+        this.fishing.timer = 3.8;
+        this.fishing.gaugePos = 0.12;
+        this.fishing.gaugeDir = 1;
         window.NojiAudio.playSfx('bite');
-        this.spawnFloatingText(this.fishing.bobberX, this.fishing.bobberY - 24, '❗ 입질이다! [클릭 / Space]', '#ffdf6b');
+        this.spawnFloatingText(this.fishing.bobberX, this.fishing.bobberY - 28, '❗ 입질!! 황금 구간에 맞춰 챔질하세요!', '#ffdf6b');
 
         if (this.state.player.autoCozy) {
           setTimeout(() => {
@@ -2287,27 +2570,35 @@
       const pool = spot.fishPool.slice();
       const hasProRod = Boolean(this.state.ownedGear.pro_rod);
       const isDawnMist = this.isDawnMistTime() || this.state.weather === 'mist';
+      const gp = this.fishing.gaugePos ?? 0.5;
+      const isPerfect = gp >= 0.34 && gp <= 0.68;
 
-      if ((isDawnMist || hasProRod) && Math.random() < 0.12 && !pool.includes('golden_carp')) {
+      if ((isDawnMist || hasProRod || isPerfect) && Math.random() < (isPerfect ? 0.32 : 0.12) && !pool.includes('golden_carp')) {
         pool.push('golden_carp');
       }
 
-      const fishId = pool[Math.floor(Math.random() * pool.length)];
+      const fishId = isPerfect ? pool[pool.length - 1] : pool[Math.floor(Math.random() * pool.length)];
       const item = window.NojiData.ITEMS[fishId];
 
       this.addItem(fishId, 1);
       const isFirst = !this.state.compendium.fish[fishId];
       this.state.compendium.fish[fishId] = (this.state.compendium.fish[fishId] || 0) + 1;
 
-      const pts = isFirst ? 10 : 4;
+      const basePts = isFirst ? 12 : 5;
+      const pts = isPerfect ? basePts * 2 : basePts;
       this.state.serenityPoints += pts;
-      this.gainMastery('fishing', 18);
-      this.gainXp(isFirst ? 24 : 12);
+      this.gainMastery('fishing', isPerfect ? 26 : 18);
+      this.gainXp((isFirst ? 24 : 12) + (isPerfect ? 10 : 0));
 
       this._checkCoupleAndChildMissions('fish', fishId);
 
-      window.NojiAudio.playSfx(isFirst ? 'discover' : 'splash');
-      this.spawnFloatingText(this.state.player.x, this.state.player.y - 96, `${item.icon} ${item.name} 낚음! (+${pts} 평온)`, '#9ef0ff');
+      window.NojiAudio.playSfx(isFirst || isPerfect ? 'discover' : 'splash');
+      this.spawnFloatingText(
+        this.state.player.x,
+        this.state.player.y - 88,
+        `${isPerfect ? '🎯 대물 손맛!! ' : ''}${item.icon} ${item.name} (+${pts}P)`,
+        isPerfect ? '#ffd43b' : '#9ef0ff'
+      );
 
       if (isFirst) {
         this.addJournal(`${spot.name} 물가에서 처음으로 [${item.name}]을(를) 낚아 올렸다!`);
@@ -2673,6 +2964,9 @@
     }
 
     isCoveredByTarp(x, y) {
+      if (this.state.ownedGear.jeep_awning && this.jeep && dist(x, y, this.jeep.x + 15, this.jeep.y + 42) <= 165) {
+        return true;
+      }
       return this.getPlacedGearList().some((g) => {
         const info = this.getGearInfo(g.gearId);
         if (!info) return false;
@@ -2688,11 +2982,442 @@
 
     _calculateSiteComfort() {
       let sum = 0;
+      if (this.state.ownedGear.jeep_awning) sum += 18;
+      if (this.state.ownedGear.jeep_rooftop) sum += 26;
+      if (this.state.family.hasDog) sum += 12;
       this.getPlacedGearList().forEach((g) => {
         const info = this.getGearInfo(g.gearId);
         if (info && info.comfortBonus) sum += info.comfortBonus;
       });
-      return Math.min(85, sum);
+      return Math.min(95, sum);
+    }
+
+    // ========================================================================
+    // v4 신규 컨텐츠: 절경 전망대 · 보물/RTX5090/금반지 · 심야 UFO · 유기견 · 산신령 · 라디오 · 통기타
+    // ========================================================================
+    openScenicVista() {
+      this.vistaState.active = true;
+      this.state.player.pose = 'stand';
+      const spot = this.getCurrentSpot();
+      const timeBand = this.isDawnMistTime()
+        ? 'dawn'
+        : (this.isNightTime() ? 'night' : (this.state.timeOfDay >= 16.5 ? 'sunset' : 'day'));
+      const vistaKey = `${spot.id}_${timeBand}`;
+      if (!this.state.vistasSeen[vistaKey]) {
+        this.state.vistasSeen[vistaKey] = true;
+        this.state.serenityPoints += 30;
+        this.state.stats.serenity = 100;
+        this.gainXp(25);
+        window.NojiAudio.playSfx('discover');
+        this.addJournal(`[${spot.name}]의 숨겨진 명소 '${this.viewpoint?.title}'에 올라 압도적인 절경을 감상했다! (+30P)`);
+      }
+      if (this.onOpenVista) this.onOpenVista();
+    }
+
+    closeScenicVista() {
+      this.vistaState.active = false;
+    }
+
+    takeVistaPhoto() {
+      const spot = this.getCurrentSpot();
+      const vp = this.viewpoint || { title: spot.name };
+      window.NojiAudio.playSfx('cameraShutter');
+
+      const photo = {
+        id: 'photo_' + Date.now(),
+        spotId: spot.id,
+        spotName: spot.name,
+        title: vp.title,
+        day: this.state.day,
+        season: this.getSeasonName(),
+        timeOfDay: this.state.timeOfDay,
+        timeStr: this.formatTime(),
+        weather: this.state.weather,
+        withSeoyeon: this.isSeoyeonPresent(),
+        withChild: Boolean(this.state.family.hasChild),
+        withDog: Boolean(this.state.family.hasDog)
+      };
+
+      this.state.photoAlbum.unshift(photo);
+      if (this.state.photoAlbum.length > 24) this.state.photoAlbum.pop();
+
+      this.state.serenityPoints += 12;
+      if (this.isSeoyeonPresent() && !this.state.family.married) {
+        this.gainAffection(10, '절경 전망대에서 서연님과 35mm 필름 기념사진을 남겼습니다');
+      } else {
+        this.notify(`📸 찰칵! [${vp.title}] 필름 사진이 사진첩에 저장되었습니다! (+12 평온 P)`);
+      }
+      this.save();
+      return photo;
+    }
+
+    _spawnTreasureSpot(forcedId) {
+      const pool = window.NojiData.TREASURES;
+      const chosen = forcedId
+        ? (pool.find((t) => t.id === forcedId) || pool[0])
+        : pool[Math.floor(Math.random() * pool.length)];
+
+      for (let tries = 0; tries < 35; tries++) {
+        const x = 220 + Math.random() * (this.width - 440);
+        const y = 220 + Math.random() * (this.height - 420);
+        if (!this.isWalkable(x, y)) continue;
+        if (this.getWaterFactor(x, y) > -0.05) continue;
+        if (dist(x, y, CAMP_CENTER.x, CAMP_CENTER.y) < 320) continue;
+        if (dist(x, y, this.jeep.x, this.jeep.y) < 220) continue;
+
+        this.treasureSpot = {
+          active: true,
+          treasureId: chosen.id,
+          x,
+          y,
+          // 가끔은 산책하다 맨눈으로도 반짝임이 보이도록 38% 노출 (강제 소환 시 즉시 노출!)
+          uncovered: Boolean(forcedId) || Math.random() < 0.38
+        };
+        return;
+      }
+    }
+
+    toggleMetalDetector() {
+      if (!this.state.ownedGear.metal_detector) {
+        this.notify('📡 [⛺ 기어·스킨] 상점에서 [마인랩 뱅퀴시 금속탐지기]를 먼저 구매해보세요! (또는 반려견 초코·라디오 96.3MHz 활용)');
+        return false;
+      }
+      this.detectorOn = !this.detectorOn;
+      window.NojiAudio.playSfx(this.detectorOn ? 'detectorFast' : 'flashlight');
+      if (this.detectorOn) {
+        if (!this.treasureSpot || !this.treasureSpot.active) this._spawnTreasureSpot();
+        const read = this.getDetectorReading();
+        this.notify(`📡 금속탐지기 스캔 ON! 현재 신호 거리 약 ${read.meters}m (${read.dirLabel})`);
+      } else {
+        this.notify('📡 금속탐지기 전원을 껐습니다.');
+      }
+      return this.detectorOn;
+    }
+
+    getDetectorReading() {
+      if (!this.treasureSpot || !this.treasureSpot.active) {
+        return { active: false, meters: 0, dirLabel: '신호 없음' };
+      }
+      const p = this.state.player;
+      const dx = this.treasureSpot.x - p.x;
+      const dy = this.treasureSpot.y - p.y;
+      const d = Math.hypot(dx, dy);
+      const meters = Math.max(1, Math.round(d / 28));
+      const ns = dy < -70 ? '북' : (dy > 70 ? '남' : '');
+      const ew = dx < -70 ? '서' : (dx > 70 ? '동' : '');
+      const dirLabel = (ns + ew) ? `${ns + ew}쪽` : '발밑 코앞!!';
+      return { active: true, distPx: d, meters, dirLabel, uncovered: this.treasureSpot.uncovered };
+    }
+
+    interactTreasure() {
+      if (!this.treasureSpot || !this.treasureSpot.active) return false;
+      this.treasureSpot.uncovered = true;
+      const tData = window.NojiData.TREASURES.find((t) => t.id === this.treasureSpot.treasureId) || window.NojiData.TREASURES[0];
+      this.pendingTreasure = tData;
+      window.NojiAudio.playSfx('discover');
+      if (this.onOpenTreasure) this.onOpenTreasure(tData);
+      return true;
+    }
+
+    resolveTreasureChoice(choice) {
+      const tData = this.pendingTreasure;
+      if (!tData) return null;
+      this.pendingTreasure = null;
+      if (this.treasureSpot) this.treasureSpot.active = false;
+      this.treasureSpot = null;
+
+      this.state.treasuresFound[tData.id] = (this.state.treasuresFound[tData.id] || 0) + 1;
+      const s = this.state;
+      let resultMsg = '';
+
+      if (tData.id === 'rtx_5090') {
+        if (choice === 'honest') {
+          s.serenityPoints += 120;
+          s.harmony += 18;
+          this.addItem('pork_belly', 2);
+          if (!s.family.married) this.gainAffection(22, '비상금 RTX 5090을 주인에게 돌려준 미담에 서연님이 감탄합니다');
+          this.addJournal('수풀에 숨겨져 있던 미개봉 RTX 5090을 주인 유부남 캠퍼에게 무사히 돌려주었다! 눈물의 사례금을 받았다.');
+          resultMsg = '😭 유부남 캠퍼가 눈물을 흘리며 사례금 [+120P]와 [두툼한 통삼겹 2팩]을 안겨주었습니다!!';
+        } else {
+          s.ownedGear.rtx5090_rig = (s.ownedGear.rtx5090_rig || 0) + 1;
+          const rx = CAMP_CENTER.x - 125;
+          const ry = CAMP_CENTER.y - 32;
+          if (this.canPlaceGearAt('rtx5090_rig', rx, ry)) {
+            this.getPlacedGearList().push({ uid: 'rtx_' + Date.now(), gearId: 'rtx5090_rig', x: rx, y: ry, rot: 0 });
+          }
+          this.addJournal('산속에서 발굴한 GeForce RTX 5090을 내 박지 파워뱅크에 직결했다! 텐트 안이 후끈후끈하고 포인트가 채굴된다.');
+          resultMsg = '🖥️ [RTX 5090 난방·채굴 리그]가 내 박지에 설치되었습니다! (풀로드 발열 난방 + 주기적 자동 포인트 채굴!)';
+        }
+      } else if (tData.id === 'lost_wallet') {
+        if (choice === 'honest') {
+          s.serenityPoints += 95;
+          s.harmony += 20;
+          s.stats.serenity = 100;
+          if (!s.family.married) this.gainAffection(18, '돈지갑을 정직하게 신고한 모습에 서연님이 반했습니다');
+          this.addJournal('노지에서 주운 두툼한 오만원권 돈지갑을 파출소에 신고해 주인에게 돌려드리고 감사 사례금을 받았다.');
+          resultMsg = '🚔 지갑 주인분이 거듭 감사 인사를 전하며 사례금 [+95P]를 보내왔습니다! 마음이 한결 맑아집니다.';
+        } else {
+          s.serenityPoints += 70;
+          s.stats.serenity = clamp(s.stats.serenity - 12, 20, 100);
+          this.addJournal('두툼한 지갑을 슬쩍 비상금으로 챙겼다... 모닥불을 볼 때마다 양심이 살짝 콕콕 찔린다.');
+          resultMsg = '🤫 비상금 [+70P]를 챙겼습니다! (단, 양심이 살짝 찔려 평온도가 조금 내려갔습니다...)';
+        }
+      } else if (tData.id === 'gold_ring') {
+        if (choice === 'honest') {
+          s.serenityPoints += 110;
+          s.harmony += 25;
+          this.addItem('coffee_bean', 3);
+          if (!s.family.married) this.gainAffection(25, '어르신 부부의 결혼반지를 찾아드린 따뜻한 마음에 서연님이 깊이 감동했습니다');
+          this.addJournal('흙 속에서 찾은 24K 순금 결혼반지를 노부부에게 돌려드렸다. 평생 잊지 못할 따뜻한 인연이 되었다.');
+          resultMsg = '💍 어르신 부부가 손을 꼭 잡고 고마워하시며 사례금 [+110P]와 [게이샤 원두 3봉]을 주셨습니다!';
+        } else {
+          s.serenityPoints += 78;
+          s.stats.serenity = clamp(s.stats.serenity - 10, 20, 100);
+          this.addJournal('노지에서 주운 24K 순금 반지를 금은방 시세로 바꿨다.');
+          resultMsg = '💰 순금 반지를 환전해 [+78P]를 얻었습니다!';
+        }
+      } else if (tData.id === 'wild_ginseng') {
+        s.stats.warmth = 100;
+        s.stats.satiety = 100;
+        s.stats.serenity = 100;
+        s.player.hp = 100;
+        if (choice === 'honest') {
+          s.serenityPoints += 85;
+          if (!s.family.married) this.gainAffection(15, '귀한 백 년 천종산삼 차를 서연님과 함께 나누었습니다');
+          resultMsg = '🍵 백 년 묵은 천종산삼 기운으로 모든 컨디션이 100% 회복되고 [+85P]를 얻었습니다!!';
+        } else {
+          s.serenityPoints += 95;
+          s.harmony += 25;
+          resultMsg = '🌿 심봤다!! 약초 도감 등록과 함께 [+95P · 자연친화도 +25]를 획득했습니다!';
+        }
+        this.addJournal('깊은 숲 이끼 바위 밑에서 백 년 묵은 천종산삼을 캐는 행운을 누렸다!');
+      } else if (tData.id === 'star_meteorite') {
+        if (choice === 'honest') {
+          s.serenityPoints += 75;
+          this.spawnUFOEvent();
+          resultMsg = '🛸 운석 파동 신호에 응답해 숲 너머 공터에 [미확인 UFO와 외계인 캠퍼]가 착륙했습니다!!';
+        } else {
+          s.serenityPoints += 95;
+          this.gainMastery('nature', 45);
+          resultMsg = '☄️ 영롱한 별똥별 운석 표본을 소장해 [+95P]와 자연 숙련도를 얻었습니다!';
+        }
+        this.addJournal('푸른 오로라 빛을 머금은 별똥별 운석 조각을 발견했다.');
+      }
+
+      window.NojiAudio.playSfx('discover');
+      this.notify(resultMsg);
+      // 다음 탐험을 위해 새 위치에 다른 숨겨진 보물 조용히 준비
+      setTimeout(() => {
+        if (!this.treasureSpot) this._spawnTreasureSpot();
+      }, 800);
+      this.save();
+      return resultMsg;
+    }
+
+    // --- 심야 UFO 불시착 & 길 잃은 외계인 백패커 👽 ---
+    spawnUFOEvent() {
+      if (this.ufoEvent && this.ufoEvent.active) return true;
+      for (let tries = 0; tries < 30; tries++) {
+        const ang = Math.random() * Math.PI * 2;
+        const ux = clamp(CAMP_CENTER.x + Math.cos(ang) * 460, 260, this.width - 260);
+        const uy = clamp(CAMP_CENTER.y + Math.sin(ang) * 310, 250, this.height - 240);
+        if (!this.isWalkable(ux, uy) || this.getWaterFactor(ux, uy) > -0.2) continue;
+
+        this.ufoEvent = {
+          active: true,
+          x: ux,
+          y: uy,
+          alienX: ux - 38,
+          alienY: uy + 32,
+          life: 210,
+          helped: false
+        };
+        window.NojiAudio.playSfx('ufoHum');
+        const dir = ux > CAMP_CENTER.x ? '동쪽' : '서쪽';
+        this.notify(`🛸 [미확인 비행물체 착륙!!] ${dir} 숲 공터에 초록빛 광선과 함께 UFO가 불시착했습니다! 은박 담요를 두른 외계인이 추위에 떨고 있어요!`);
+        return true;
+      }
+      return false;
+    }
+
+    interactUFO() {
+      if (!this.ufoEvent || !this.ufoEvent.active) return;
+      if (this.onOpenUFO) this.onOpenUFO();
+    }
+
+    resolveAlienAction(mode) {
+      if (!this.ufoEvent || !this.ufoEvent.active) return null;
+      const s = this.state;
+
+      if (mode === 'ramen' && (s.inventory.ramen_pack || 0) > 0) {
+        this.useItem('ramen_pack', 1);
+      } else if (mode === 'smore' && (s.inventory.marshmallow || 0) > 0) {
+        this.useItem('marshmallow', 1);
+      }
+
+      s.ownedGear.alien_lantern = (s.ownedGear.alien_lantern || 0) + 1;
+      s.ownedSkins.galactic_ufo = true;
+      s.serenityPoints += 85;
+      s.player.flashlightBattery = 100;
+
+      const lx = CAMP_CENTER.x + 92;
+      const ly = CAMP_CENTER.y - 36;
+      if (this.getPlacedCount('alien_lantern') === 0 && this.canPlaceGearAt('alien_lantern', lx, ly)) {
+        this.getPlacedGearList().push({ uid: 'alien_' + Date.now(), gearId: 'alien_lantern', x: lx, y: ly, rot: 0 });
+      }
+
+      const ux = this.ufoEvent.x;
+      const uy = this.ufoEvent.y;
+      this.ufoEvent = null;
+
+      window.NojiAudio.playSfx('ufoHum');
+      setTimeout(() => window.NojiAudio.playSfx('discover'), 250);
+      this.spawnFloatingText(ux, uy - 64, '👽 "삐리리! 지구의 라면과 마시멜로는 최고다!!"', '#38d9a9');
+      this.addJournal('한밤중 불시착한 외계인 백패커에게 따뜻한 모닥불과 음식을 나눠주고 [반중력 플라즈마 랜턴]과 [UFO 홀로그램 텐트 스킨]을 선물 받았다!!');
+      const msg = '🛸 감동한 외계인이 [반중력 플라즈마 오브 랜턴] + [제타 성운 UFO 텐트 스킨] + [+85P]를 선물하고 별빛 속으로 귀환했습니다!!';
+      this.notify(msg);
+      this.save();
+      return msg;
+    }
+
+    // --- 유기견 「초코」 구조 & 입양 ---
+    spawnStrayDog(silent) {
+      if (this.state.family.hasDog || (this.strayDogEvent && this.strayDogEvent.active)) return false;
+      const dx = CAMP_CENTER.x + 215;
+      const dy = CAMP_CENTER.y + 75;
+      this.strayDogEvent = { active: true, x: dx, y: dy };
+      if (!silent) {
+        window.NojiAudio.playSfx('dogBark');
+        this.notify('🐕 박지 근처 수풀에서 배고픈 아기 시바·진도 믹스견 [초코]가 꼬리를 살랑이며 바라봅니다! 다가가 밥을 줘보세요!');
+      }
+      return true;
+    }
+
+    adoptStrayDog() {
+      if (!this.strayDogEvent || !this.strayDogEvent.active) return false;
+      this.strayDogEvent = null;
+      this.state.family.hasDog = true;
+      this._syncFamilyEntities();
+      this.state.serenityPoints += 35;
+      this.state.harmony += 15;
+      window.NojiAudio.playSfx('dogBark');
+      setTimeout(() => window.NojiAudio.playSfx('discover'), 200);
+      this.spawnFloatingText(CAMP_CENTER.x - 60, CAMP_CENTER.y + 30, '🐕 캠핑 반려견 [초코] 가족 합류!!', '#ffd43b');
+      this.addJournal('추위에 떨던 귀여운 강아지 [초코]에게 따뜻한 밥을 내어주자 평생의 캠핑 단짝 반려견이 되었다!');
+      this.notify('🐕 [초코]가 캠핑 가족이 되었습니다! 이제 땅속 금반지·RTX 5090 냄새를 추적해주고 밤 맹수도 미리 짖어 알려줍니다!');
+      this.save();
+      return true;
+    }
+
+    // --- 새벽 물안개 산신령 금도끼·은도끼 이벤트 ---
+    spawnSpiritEvent() {
+      if (this.spiritEvent && this.spiritEvent.active) return true;
+      const p = this.state.player;
+      let sx = CAMP_CENTER.x + 180;
+      let sy = 1170;
+      for (let y = 320; y < this.height - 180; y += 35) {
+        const wf = this.getWaterFactor(p.x + 80, y);
+        if (wf >= -0.25 && wf <= 0.08) {
+          sx = clamp(p.x + 80, 220, this.width - 220);
+          sy = y;
+          break;
+        }
+      }
+      this.spiritEvent = { active: true, x: sx, y: sy, life: 160 };
+      window.NojiAudio.playSfx('spiritChime');
+      this.notify('🌫️✨ 물안개 피어오르는 수면 위로 신비로운 [백발 산신령]이 금도끼와 은도끼를 들고 나타났습니다!!');
+      return true;
+    }
+
+    interactSpirit() {
+      if (!this.spiritEvent || !this.spiritEvent.active) return;
+      if (this.onOpenSpirit) this.onOpenSpirit();
+    }
+
+    resolveSpiritChoice(choice) {
+      if (!this.spiritEvent) return null;
+      this.spiritEvent = null;
+      if (choice === 'honest') {
+        this.state.ownedGear.golden_axe = 1;
+        this.state.serenityPoints += 85;
+        this.state.harmony += 20;
+        window.NojiAudio.playSfx('spiritChime');
+        this.addJournal('새벽 물안개 속 산신령에게 정직하게 대답하여 전설의 [황금 그란포스 명장 도끼]를 하사받았다!');
+        const msg = '✨ "허허허, 참으로 정직한 노지 캠퍼로구나!!" 산신령님이 [황금 그란포스 명장 도끼]와 [+85P]를 하사하셨습니다! (원목 3배 · 멧돼지 일격 퇴치!)';
+        this.notify(msg);
+        this.save();
+        return msg;
+      }
+      this.state.stats.serenity = clamp(this.state.stats.serenity - 8, 20, 100);
+      const msg = '🌩️ "네 이놈!! 욕심이 과하구나, 줍줍 대신 자연을 아끼거라!!" 산신령님이 안개와 함께 사라지셨습니다...';
+      this.notify(msg);
+      return msg;
+    }
+
+    // --- 모닥불 마틴 트래블 통기타 버스킹 ---
+    strumCampGuitar() {
+      window.NojiAudio.playSfx('guitarStrum');
+      this.guitarTimer = 2.6;
+      const p = this.state.player;
+      this.spawnFloatingText(p.x, p.y - 88, '🎸 ♪ ♫ 감성 통기타 선율~', '#ffe066');
+
+      if (this.timers.guitarCooldown <= 0) {
+        this.timers.guitarCooldown = 9;
+        this.state.stats.serenity = clamp(this.state.stats.serenity + 16, 0, 100);
+        this.state.stats.warmth = clamp(this.state.stats.warmth + 8, 0, 100);
+        this.state.serenityPoints += 10;
+        this.gainXp(12);
+        if (this.isSeoyeonPresent() && !this.state.family.married) {
+          this.gainAffection(7, '모닥불 앞 감미로운 기타 연주에 서연님이 눈을 감고 귀 기울입니다');
+        } else {
+          this.notify('🎸 모닥불 타닥임 위로 어쿠스틱 통기타 선율이 포근하게 퍼집니다 (+10 평온 P)');
+        }
+        if (this.isNightTime() && this.wildlifeEntities.length < 6) {
+          this.wildlifeEntities.push({
+            uid: 'ff_' + Date.now(),
+            id: 'firefly',
+            x: p.x + (Math.random() * 140 - 70),
+            y: p.y + (Math.random() * 90 - 45),
+            vx: 12,
+            vy: -8,
+            facing: 1,
+            life: 45,
+            moveTimer: 2,
+            observed: true,
+            interacted: false,
+            hop: 0
+          });
+        }
+      }
+      return true;
+    }
+
+    // --- 소니 ICF-5900 단파 라디오 주파수 수신 ---
+    tuneRadio(channelId) {
+      window.NojiAudio.playSfx('radioStatic');
+      if (channelId === 'fm_cozy') {
+        setTimeout(() => window.NojiAudio.playSfx('guitarStrum'), 180);
+        this.state.stats.serenity = clamp(this.state.stats.serenity + 14, 0, 100);
+        return '🎵 [89.1 MHz 솔바람 FM] "오늘 밤도 전국 노지에서 불멍 중인 캠퍼 여러분, 평안한 밤 되세요..." 잔잔한 통기타 엽서 사연에 마음이 포근해집니다! (평온 회복)';
+      }
+      if (channelId === 'am_lost') {
+        if (!this.treasureSpot || !this.treasureSpot.active) this._spawnTreasureSpot();
+        const tInfo = window.NojiData.TREASURES.find((t) => t.id === this.treasureSpot.treasureId);
+        const read = this.getDetectorReading();
+        return `📢 [96.3 MHz 분실물 방송] "긴급 제보입니다! 현재 계신 박지 기준 [${read.dirLabel} 약 ${read.meters}m] 지점 수풀/모래 근처에 [${tInfo ? tInfo.name : '귀중품'}]이(가) 묻혀 있다는 소식입니다!!"`;
+      }
+      if (channelId === 'wx_noaa') {
+        const wInfo = window.NojiData.WEATHER_INFO[this.state.weather] || window.NojiData.WEATHER_INFO.clear;
+        const mistTip = this.isDawnMistTime()
+          ? '현재 물가에 자욱한 새벽 물안개가 끼어 있어 황금잉어와 산신령 조우 확률이 높습니다!'
+          : '새벽 05:00~08:00 사이 물가로 가시면 환상적인 새벽 물안개와 산신령을 만날 수 있습니다.';
+        return `🌤️ [104.5 MHz 산악 기상청] 현재 기온 ${this.getAmbientTemperature()}°C · 기상 [${wInfo.name}]. ${mistTip}`;
+      }
+      if (channelId === 'sw_alien') {
+        this.spawnUFOEvent();
+        return '🛸 [133.7 MHz 미확인 심우주 대역] "치지직... 삐리리... 지구 캠퍼의 모닥불 좌표를 수신했다..." 헉!! 방금 숲 너머 공터에 진짜 소형 UFO가 착륙했습니다!!';
+      }
+      return '📻 지지직... 다이얼을 돌려 주파수를 맞춰보세요.';
     }
 
     getSeasonName() {
