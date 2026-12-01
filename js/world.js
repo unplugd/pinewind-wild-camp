@@ -1,5 +1,7 @@
 // ============================================================================
-// 솔바람 노지 (Pinewind Wild Camp) - 2.5D DNF-Scale World, Romance & Family Sim
+// 솔바람 노지 (Pinewind Wild Camp) - Commercial Mobile 2.5D Isometric World Engine
+// 듀얼 재화(골드·보석) 밸런스 · 캠퍼 의뢰 & 납품 경제 · 개라지 추첨(Gacha) ·
+// 유니모그/캠퍼밴 실내 차박 인테리어 · 스타듀밸리식 5막 드라마틱 연애/결혼 서사
 // ============================================================================
 (function () {
   'use strict';
@@ -34,6 +36,7 @@
       this.height = WORLD_H;
       this.campCenter = CAMP_CENTER;
       this.state = this._createDefaultState();
+      this._ensureActiveQuests();
 
       this.jeep = { x: CAMP_CENTER.x - 290, y: CAMP_CENTER.y + 28 };
       this.trees = [];
@@ -52,6 +55,8 @@
       // 절경 전망대 · 보물/분실물 · 심야 UFO · 유기견 · 물안개 산신령 이벤트 상태
       this.viewpoint = null;
       this.vistaState = { active: false };
+      this.interiorState = { active: false };
+      this.heartEventState = { active: false, chapterData: null };
       this.treasureSpot = null;
       this.pendingTreasure = null;
       this.detectorOn = false;
@@ -105,16 +110,17 @@
         weatherRoll: 115,
         autoSave: 15,
         aiThink: 1.5,
-        serenityTick: 2.0,
+        serenityTick: 4.0,
         footprint: 0,
-        nightThreat: 32,
+        nightThreat: 38,
         npcSpawn: 16,
         heroineHelp: 25,
         detectorBeep: 0,
-        rtxMine: 14,
-        specialEvent: 26,
+        rtxMine: 20,
+        specialEvent: 28,
         dogSniff: 20,
-        guitarCooldown: 0
+        guitarCooldown: 0,
+        adDroneCooldown: 0
       };
 
       this._remindedFlashlightTonight = false;
@@ -125,6 +131,8 @@
       this.onJournal = null;
       this.onICU = null;
       this.onWedding = null;
+      this.onHeartEvent = null;
+      this.onOpenInterior = null;
       this.onOpenNPC = null;
       this.onOpenHeroine = null;
       this.onOpenVista = null;
@@ -144,8 +152,13 @@
         if (sk.defaultOwned) ownedSkins[sk.id] = true;
       });
 
+      const ownedVehicles = {};
+      window.NojiData.VEHICLES.forEach((v) => {
+        if (v.defaultOwned) ownedVehicles[v.id] = true;
+      });
+
       return {
-        version: 3,
+        version: 5,
         createdAt: Date.now(),
         lastSavedAt: Date.now(),
 
@@ -161,9 +174,20 @@
 
         level: 1,
         xp: 0,
-        serenityPoints: 45,
+        // 상용화 듀얼 재화 경제 (캠핑 골드 🪙 + 솔방울 보석 💎)
+        gold: 480,
+        gems: 150,
+        serenityPoints: 480, // 레거시 호환 미러
         harmony: 5,
         cleanCount: 0,
+
+        // 상용화 패스 · 개라지 추첨 천장 · 캠퍼 의뢰 게시판
+        gachaPity: 0,
+        clubPassActive: false,
+        royalPassActive: false,
+        starterPackBought: false,
+        quests: [],
+        questsCompletedCount: 0,
 
         stats: {
           warmth: 84,
@@ -186,7 +210,7 @@
           coffee_bean: 3,
           sweet_potato: 2,
           ramen_pack: 2,
-          marshmallow: 3,
+          marshmallow: 2,
           pork_belly: 1,
           shiitake: 1,
           battery_pack: 2
@@ -196,7 +220,12 @@
         ownedSkins,
         activeTentSkin: 'sand_tan',
 
-        // DNF 스케일 박지 기본 레이아웃 (힐레베르그 알락2 + 피코그릴398 + 헬리녹스 체어원)
+        // 엔드컨텐츠 #3: 오프로드 드림카 & 유니모그 차고 + 실내 차박 모듈
+        ownedVehicles,
+        activeVehicle: 'jeep_xj',
+        interiorModules: {},
+
+        // 아이소메트릭 박지 기본 레이아웃 (힐레베르그 알락2 + 피코그릴398 + 헬리녹스 체어원)
         spotLayouts: {
           hongcheon_river: [
             { uid: 'init_tent', gearId: 'alpine_tent', x: CAMP_CENTER.x + 15, y: CAMP_CENTER.y - 95, rot: 0, skinId: 'sand_tan' },
@@ -205,10 +234,15 @@
           ]
         },
 
-        // 히로인 한서연 인연 · 결혼 · 아이 교육 · 반려견 초코 상태
+        // 히로인 한서연 5막 드라마틱 서사 · 결혼 · 아이 교육 · 반려견 초코 상태
         family: {
           metSeoyeon: false,
           affection: 0,
+          storyChapter: 0, // 0 -> 1막 -> 2막(동행) -> 3막(연인) -> 4막(반지함 프러포즈) -> 결혼!
+          lastTalkDay: 0,
+          lastGiftDay: 0,
+          lastDineDay: 0,
+          ringCrafted: false,
           companionActive: false,
           married: false,
           hasChild: false,
@@ -271,8 +305,32 @@
       };
     }
 
+    addGold(amount) {
+      this.state.gold = Math.max(0, Math.round((this.state.gold || 0) + amount));
+      this.state.serenityPoints = this.state.gold;
+      return this.state.gold;
+    }
+
+    spendGold(amount) {
+      if ((this.state.gold || 0) < amount) return false;
+      this.state.gold = Math.max(0, Math.round(this.state.gold - amount));
+      this.state.serenityPoints = this.state.gold;
+      return true;
+    }
+
+    addGems(amount) {
+      this.state.gems = Math.max(0, Math.round((this.state.gems || 0) + amount));
+      return this.state.gems;
+    }
+
+    spendGems(amount) {
+      if ((this.state.gems || 0) < amount) return false;
+      this.state.gems = Math.max(0, Math.round(this.state.gems - amount));
+      return true;
+    }
+
     // ========================================================================
-    // 저장 / 불러오기 (구버전 좌표 자동 마이그레이션 포함)
+    // 저장 / 불러오기 (구버전 세이브 v1~v4 -> v5 상용화 경제 자동 마이그레이션 포함)
     // ========================================================================
     load() {
       try {
@@ -280,15 +338,18 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           const def = this._createDefaultState();
-          const wasOldScale = (parsed.version || 1) < 3;
+          const prevVer = parsed.version || 1;
+          const wasOldScale = prevVer < 3;
 
           this.state = Object.assign(def, parsed);
-          this.state.version = 3;
+          this.state.version = 5;
           this.state.stats = Object.assign(def.stats, parsed.stats || {});
           this.state.masteryXp = Object.assign(def.masteryXp, parsed.masteryXp || {});
           this.state.inventory = Object.assign({}, parsed.inventory || def.inventory);
           this.state.ownedGear = Object.assign(def.ownedGear, parsed.ownedGear || {});
           this.state.ownedSkins = Object.assign(def.ownedSkins, parsed.ownedSkins || {});
+          this.state.ownedVehicles = Object.assign(def.ownedVehicles, parsed.ownedVehicles || {});
+          this.state.interiorModules = Object.assign({}, parsed.interiorModules || {});
           this.state.family = Object.assign(def.family, parsed.family || {});
           this.state.family.coupleMissionsDone = Object.assign({}, parsed.family?.coupleMissionsDone || {});
           this.state.photoAlbum = Array.isArray(parsed.photoAlbum) ? parsed.photoAlbum : [];
@@ -303,7 +364,22 @@
           this.state.player.targetX = null;
           this.state.player.targetY = null;
 
-          // 구버전(1800x1300) 세이브 좌표를 DNF 스케일(2800x1850) 박지로 자연스럽게 이전
+          // v1~v4 세이브 -> v5 듀얼 재화 및 5막 서사 자연 마이그레이션
+          if (prevVer < 5) {
+            const migratedGold = clamp(Math.round((parsed.serenityPoints || 45) * 10), 480, 15000);
+            this.state.gold = typeof parsed.gold === 'number' ? parsed.gold : migratedGold;
+            this.state.gems = typeof parsed.gems === 'number' ? parsed.gems : 150;
+            this.state.serenityPoints = this.state.gold;
+            if (this.state.family.married) {
+              this.state.family.storyChapter = 4;
+              this.state.family.ringCrafted = true;
+            } else if (this.state.family.companionActive) {
+              this.state.family.storyChapter = Math.max(2, this.state.family.storyChapter || 0);
+            }
+          } else {
+            this.state.serenityPoints = this.state.gold;
+          }
+
           if (wasOldScale) {
             this.state.player.x = CAMP_CENTER.x - 10;
             this.state.player.y = CAMP_CENTER.y + 62;
@@ -322,12 +398,12 @@
           }
 
           const elapsedMin = Math.floor((Date.now() - (parsed.lastSavedAt || Date.now())) / 60000);
-          if (elapsedMin >= 3) {
-            const bonus = Math.min(60, Math.floor(elapsedMin * 0.8));
-            if (bonus > 0) {
-              this.state.serenityPoints += bonus;
+          if (elapsedMin >= 10) {
+            const offlineGold = Math.min(180, Math.floor(elapsedMin * 1.5));
+            if (offlineGold > 0) {
+              this.addGold(offlineGold);
               setTimeout(() => {
-                this.notify(`🌲 자리를 비운 ${elapsedMin}분 동안 고요한 자연의 기운이 쌓였습니다 (+${bonus} 평온 포인트)`);
+                this.notify(`🌲 자리를 비운 동안 박지 정산 보너스가 도착했습니다 (+${offlineGold}G)`);
               }, 900);
             }
           }
@@ -336,12 +412,14 @@
         console.warn('세이브 로드 실패, 기본 상태로 시작합니다:', e);
       }
 
+      this._ensureActiveQuests();
       this.buildSpotWorld(this.state.currentSpotId);
     }
 
     save() {
       try {
         this.state.lastSavedAt = Date.now();
+        this.state.serenityPoints = this.state.gold;
         if (window.NojiAudio) {
           this.state.audioMix = Object.assign({}, window.NojiAudio.userMix);
         }
@@ -369,6 +447,7 @@
     resetSave() {
       localStorage.removeItem(SAVE_KEY);
       this.state = this._createDefaultState();
+      this._ensureActiveQuests();
       this.threat = null;
       this.npcVisit = null;
       this.ufoEvent = null;
@@ -376,6 +455,8 @@
       this.strayDogEvent = null;
       this.pendingTreasure = null;
       this.vistaState.active = false;
+      this.interiorState.active = false;
+      this.heartEventState = { active: false, chapterData: null };
       this.icuState.active = false;
       this.weddingState.active = false;
       this.buildSpotWorld(this.state.currentSpotId);
@@ -606,19 +687,405 @@
     }
 
     // ========================================================================
-    // 텐트 스킨 구매 및 적용 시스템
+    // 상용화 경제 1: 캠퍼 의뢰 게시판(Quests) · 직거래 납품 · 개라지 추첨(Gacha) · 스토어
     // ========================================================================
-    buyTentSkin(skinId) {
+    _ensureActiveQuests() {
+      if (!Array.isArray(this.state.quests)) this.state.quests = [];
+      const templates = window.NojiData.QUEST_TEMPLATES || [];
+      while (this.state.quests.length < 3 && templates.length > 0) {
+        const usedIds = new Set(this.state.quests.map((q) => q.templateId));
+        const pool = templates.filter((t) => !usedIds.has(t.id));
+        const pick = (pool.length > 0 ? pool : templates)[Math.floor(Math.random() * (pool.length > 0 ? pool.length : templates.length))];
+        this.state.quests.push({
+          uid: 'quest_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          templateId: pick.id,
+          type: pick.type,
+          target: pick.target || null,
+          targets: pick.targets || null,
+          title: pick.title,
+          desc: pick.desc,
+          progress: 0,
+          goal: pick.goal || 1,
+          gold: pick.gold || 240,
+          gems: pick.gems || 10
+        });
+      }
+    }
+
+    _progressQuests(eventType, detailId, amount = 1) {
+      this._ensureActiveQuests();
+      let newlyCompleted = false;
+      this.state.quests.forEach((q) => {
+        if (q.progress >= q.goal) return;
+        let matched = false;
+        if (q.type === 'cook' && eventType === 'cook' && detailId === q.target) matched = true;
+        else if (q.type === 'cook_meat' && eventType === 'cook' && (q.targets || []).includes(detailId)) matched = true;
+        else if (q.type === 'fish_any' && eventType === 'fish') matched = true;
+        else if (q.type === 'photo' && eventType === 'photo') matched = true;
+        else if (q.type === 'lnt_or_fire' && (eventType === 'lnt' || eventType === 'fire')) matched = true;
+        else if (q.type === 'star_or_guitar' && (eventType === 'stargaze' || eventType === 'guitar')) matched = true;
+
+        if (matched) {
+          q.progress = Math.min(q.goal, q.progress + amount);
+          if (q.progress >= q.goal) newlyCompleted = true;
+        }
+      });
+
+      if (newlyCompleted) {
+        window.NojiAudio.playSfx('discover');
+        this.notify('📋 [캠퍼 의뢰 달성!] 하단 [📋 의뢰·납품]에서 캠핑 골드와 보석 보상을 수령하세요!');
+      }
+    }
+
+    claimQuestReward(questUid) {
+      const idx = (this.state.quests || []).findIndex((q) => q.uid === questUid);
+      if (idx === -1) return false;
+      const q = this.state.quests[idx];
+      if (q.progress < q.goal) {
+        this.notify('아직 의뢰 목표를 모두 달성하지 못했습니다.');
+        return false;
+      }
+
+      const clubMult = this.state.clubPassActive ? 1.35 : 1.0;
+      const royalMult = this.state.royalPassActive ? 2 : 1;
+      const goldGain = Math.round(q.gold * clubMult);
+      const gemGain = Math.round(q.gems * royalMult);
+
+      this.state.quests.splice(idx, 1);
+      this.state.questsCompletedCount = (this.state.questsCompletedCount || 0) + 1;
+      this.addGold(goldGain);
+      this.addGems(gemGain);
+      this.gainXp(22);
+      this._ensureActiveQuests();
+
+      window.NojiAudio.playSfx('discover');
+      this.notify(`🪙 의뢰 정산 완료! [+${goldGain}G · +${gemGain}💎] 획득! 새 의뢰가 도착했습니다.`);
+      this.save();
+      return { goldGain, gemGain };
+    }
+
+    sellItem(itemId, qty = 1) {
+      const info = window.NojiData.ITEMS[itemId];
+      if (!info || !info.sellPrice) return false;
+      const have = this.state.inventory[itemId] || 0;
+      const count = Math.min(have, Math.max(1, qty));
+      if (count <= 0) return false;
+
+      const cookBonus = 1 + (this.getMasteryLevel('cooking') - 1) * 0.05;
+      const totalGold = Math.round(info.sellPrice * count * cookBonus);
+      this.useItem(itemId, count);
+      this.addGold(totalGold);
+      window.NojiAudio.playSfx('pickup');
+      this.notify(`🪙 [${info.name} x${count}] 산장 직거래 납품 완료! (+${totalGold}G)`);
+      return totalGold;
+    }
+
+    sellAllFish() {
+      let totalGold = 0;
+      let soldCount = 0;
+      Object.keys(this.state.inventory).forEach((itemId) => {
+        const info = window.NojiData.ITEMS[itemId];
+        const qty = this.state.inventory[itemId] || 0;
+        if (info && info.category === 'fish' && qty > 0 && info.sellPrice) {
+          totalGold += Math.round(info.sellPrice * qty);
+          soldCount += qty;
+          delete this.state.inventory[itemId];
+        }
+      });
+      if (soldCount === 0) {
+        this.notify('🐟 현재 배낭에 납품할 물고기가 없습니다. 여울에서 손맛 낚시를 즐겨보세요!');
+        return 0;
+      }
+      this.addGold(totalGold);
+      window.NojiAudio.playSfx('discover');
+      this.notify(`🐟 신선 어종 ${soldCount}마리 일괄 납품 정산! (+${totalGold}G 획득)`);
+      this.save();
+      return totalGold;
+    }
+
+    // 개라지 브랜드 리미티드 추첨 드랍 (1회 100💎 / 10회 900💎 · 천장 30회 SSR 확정!)
+    rollGarageDrop(count = 1) {
+      const pullCount = count === 10 ? 10 : 1;
+      const cost = pullCount === 10 ? 900 : 100;
+      if ((this.state.gems || 0) < cost) {
+        this.notify(`💎 솔방울 보석이 부족합니다! (필요: ${cost}💎 / 보유: ${this.state.gems || 0}💎)`);
+        return null;
+      }
+
+      this.spendGems(cost);
+      const pool = window.NojiData.GARAGE_DROPS || [];
+      const ssrPool = pool.filter((d) => d.rarity === 'SSR');
+      const srPlusPool = pool.filter((d) => d.rarity === 'SR' || d.rarity === 'SSR');
+      const totalWeight = pool.reduce((acc, d) => acc + d.weight, 0);
+
+      const pickWeighted = (list) => {
+        const wSum = list.reduce((a, b) => a + b.weight, 0);
+        let r = Math.random() * wSum;
+        for (const entry of list) {
+          r -= entry.weight;
+          if (r <= 0) return entry;
+        }
+        return list[list.length - 1];
+      };
+
+      const results = [];
+      let gotSrOrBetter = false;
+
+      for (let i = 0; i < pullCount; i++) {
+        this.state.gachaPity = (this.state.gachaPity || 0) + 1;
+        let drawn = null;
+        if (this.state.gachaPity >= 30) {
+          drawn = pickWeighted(ssrPool);
+          this.state.gachaPity = 0;
+        } else if (pullCount === 10 && i === 9 && !gotSrOrBetter) {
+          drawn = pickWeighted(srPlusPool);
+        } else {
+          let r = Math.random() * totalWeight;
+          for (const entry of pool) {
+            r -= entry.weight;
+            if (r <= 0) {
+              drawn = entry;
+              break;
+            }
+          }
+          if (!drawn) drawn = pool[0];
+        }
+
+        if (drawn.rarity === 'SSR') this.state.gachaPity = 0;
+        if (drawn.rarity === 'SR' || drawn.rarity === 'SSR') gotSrOrBetter = true;
+
+        let isNew = false;
+        let refundGold = 0;
+
+        if (drawn.type === 'skin') {
+          if (!this.state.ownedSkins[drawn.id]) {
+            this.state.ownedSkins[drawn.id] = true;
+            isNew = true;
+          } else {
+            refundGold = 650;
+            this.addGold(refundGold);
+          }
+        } else {
+          const gInfo = this.getGearInfo(drawn.id);
+          const curOwned = this.state.ownedGear[drawn.id] || 0;
+          if (curOwned === 0) {
+            this.state.ownedGear[drawn.id] = 1;
+            isNew = true;
+          } else if (gInfo && gInfo.placeable && curOwned < 3) {
+            this.state.ownedGear[drawn.id] = curOwned + 1;
+          } else {
+            refundGold = 650;
+            this.addGold(refundGold);
+          }
+        }
+
+        results.push({
+          id: drawn.id,
+          name: drawn.name,
+          rarity: drawn.rarity,
+          type: drawn.type,
+          isNew,
+          refundGold
+        });
+      }
+
+      window.NojiAudio.playSfx('discover');
+      const best = results.find((r) => r.rarity === 'SSR') || results.find((r) => r.rarity === 'SR') || results[0];
+      this.addJournal(`[개라지 리미티드 추첨] ${pullCount}회 응모 결과 [${best.rarity}] ${best.name} 당첨!`);
+      this.notify(`🎲 개라지 추첨 당첨! [${best.rarity}] ${best.name}${pullCount > 1 ? ` 외 ${pullCount - 1}종` : ''} 획득!`);
+      this.save();
+      return results;
+    }
+
+    purchaseStorePackage(pkgId) {
+      const pkg = (window.NojiData.STORE_PACKAGES || []).find((p) => p.id === pkgId);
+      if (!pkg) return false;
+
+      if (pkg.id === 'ad_supply_drone') {
+        if (this.timers.adDroneCooldown > 0) {
+          this.notify(`🚁 보급 드론 재충전 중입니다 (${Math.ceil(this.timers.adDroneCooldown)}초 후 재호출 가능)`);
+          return false;
+        }
+        this.timers.adDroneCooldown = pkg.cooldownSec || 90;
+        this.addGold(pkg.goldReward || 220);
+        this.addGems(pkg.gemReward || 15);
+        this.addItem('coffee_bean', 1);
+        window.NojiAudio.playSfx('discover');
+        this.notify(`🚁 산악 보급 드론 도착! [+${pkg.goldReward}G · +${pkg.gemReward}💎 · 게이샤 원두 +1] 지급!`);
+        this.save();
+        return true;
+      }
+
+      if (pkg.id === 'club_pass_monthly' && this.state.clubPassActive) {
+        this.notify('🌲 이미 [솔바람 오지 클럽 월정액 패스] 혜택이 활성화되어 있습니다!');
+        return false;
+      }
+      if (pkg.id === 'season_royal_pass' && this.state.royalPassActive) {
+        this.notify('👑 이미 [로얄 오버랜더 시즌 패스]가 활성화되어 있습니다!');
+        return false;
+      }
+      if (pkg.id === 'starter_garage_pack' && this.state.starterPackBought) {
+        this.notify('🎒 입문 스타터 패키지는 계정당 1회만 구매할 수 있습니다.');
+        return false;
+      }
+
+      if (pkg.id === 'club_pass_monthly') this.state.clubPassActive = true;
+      if (pkg.id === 'season_royal_pass') this.state.royalPassActive = true;
+      if (pkg.id === 'starter_garage_pack') this.state.starterPackBought = true;
+
+      if (pkg.goldReward) this.addGold(pkg.goldReward);
+      if (pkg.gemReward) this.addGems(pkg.gemReward);
+      if (pkg.unlockSkin) {
+        this.state.ownedSkins[pkg.unlockSkin] = true;
+        this.applyTentSkin(pkg.unlockSkin);
+      }
+      if (pkg.unlockGear) {
+        this.state.ownedGear[pkg.unlockGear] = Math.max(1, this.state.ownedGear[pkg.unlockGear] || 0);
+      }
+
+      window.NojiAudio.playSfx('discover');
+      this.addJournal(`스토어에서 [${pkg.name}] 상품을 수령했다.`);
+      this.notify(`🛍️ [${pkg.name}] 수령 완료! (+${pkg.goldReward || 0}G · +${pkg.gemReward || 0}💎)`);
+      this.save();
+      return true;
+    }
+
+    // ========================================================================
+    // 엔드컨텐츠 #3: 오프로드 드림카(유니모그/디펜더/T1) 차고 & 실내 차박 인테리어!
+    // ========================================================================
+    getActiveVehicleInfo() {
+      const id = this.state.activeVehicle || 'jeep_xj';
+      return (window.NojiData.VEHICLES || []).find((v) => v.id === id) || window.NojiData.VEHICLES[0];
+    }
+
+    buyVehicle(vehId, useGems = false) {
+      const v = (window.NojiData.VEHICLES || []).find((x) => x.id === vehId);
+      if (!v) return false;
+      if (this.state.ownedVehicles[vehId]) {
+        return this.selectVehicle(vehId);
+      }
+
+      if (useGems) {
+        if (!v.gemPrice || !this.spendGems(v.gemPrice)) {
+          this.notify(`💎 솔방울 보석이 부족합니다. (필요: ${v.gemPrice}💎 / 보유: ${this.state.gems}💎)`);
+          return false;
+        }
+      } else {
+        if (!this.spendGold(v.price)) {
+          this.notify(`🪙 캠핑 골드가 부족합니다. (필요: ${v.price.toLocaleString()}G / 보유: ${this.state.gold.toLocaleString()}G)`);
+          return false;
+        }
+      }
+
+      this.state.ownedVehicles[vehId] = true;
+      this.selectVehicle(vehId);
+      window.NojiAudio.playSfx('discover');
+      this.addJournal(`드림 오프로더 [${v.name}]의 차키를 손에 넣었다!! 이제 언제든 실내 차박 라운지를 즐길 수 있다.`);
+      this.notify(`${v.icon} 축하합니다!! [${v.name}] 출고 완료! 차량에 다가가 실내 차박 뷰를 체험해보세요!`);
+      this.save();
+      return true;
+    }
+
+    selectVehicle(vehId) {
+      if (!this.state.ownedVehicles[vehId]) return false;
+      const v = (window.NojiData.VEHICLES || []).find((x) => x.id === vehId);
+      this.state.activeVehicle = vehId;
+      window.NojiAudio.playSfx('carLock');
+      this.notify(`${v ? v.icon : '🚐'} 출동 차량을 [${v ? v.name : vehId}](으)로 변경했습니다!`);
+      this.save();
+      return true;
+    }
+
+    buyInteriorModule(modId) {
+      const mod = (window.NojiData.INTERIOR_MODULES || []).find((m) => m.id === modId);
+      if (!mod) return false;
+      if (this.state.interiorModules[modId]) {
+        this.notify('이미 시공 완료된 실내 차박 모듈입니다.');
+        return false;
+      }
+      if (!this.spendGold(mod.price)) {
+        this.notify(`🪙 캠핑 골드가 부족합니다. (필요: ${mod.price.toLocaleString()}G / 보유: ${this.state.gold.toLocaleString()}G)`);
+        return false;
+      }
+      this.state.interiorModules[modId] = true;
+      window.NojiAudio.playSfx('discover');
+      this.addJournal(`캠퍼밴 실내에 [${mod.name}] 모듈을 커스텀 시공했다!`);
+      this.notify(`🛠️ [${mod.name}] 실내 시공 완료! 차박 인테리어가 한층 더 럭셔리해졌습니다!`);
+      this.save();
+      return true;
+    }
+
+    enterCamperInterior() {
+      const v = this.getActiveVehicleInfo();
+      if (!v || !v.hasInterior) {
+        this.notify('🚙 구형 지프 XJ는 기본 시트 구조입니다. [폭스바겐 T1 · 디펜더 110 · 유니모그 U5023]을 출고하면 실내 차박 라운지가 열립니다!');
+        return false;
+      }
+      this.state.player.inJeep = true;
+      this.state.player.flashlightBattery = 100;
+      this.state.player.targetX = null;
+      this.state.player.targetY = null;
+      this.interiorState.active = true;
+      window.NojiAudio.playSfx('carLock');
+      if (this.onOpenInterior) this.onOpenInterior();
+      return true;
+    }
+
+    exitCamperInterior() {
+      this.interiorState.active = false;
+      const p = this.state.player;
+      p.inJeep = false;
+      p.pose = 'stand';
+      if (this.jeep) {
+        p.x = this.jeep.x + 28;
+        p.y = this.jeep.y + 54;
+      }
+      window.NojiAudio.playSfx('place');
+    }
+
+    interiorBrewEspresso() {
+      const hasGalley = Boolean(this.state.interiorModules.espresso_galley);
+      this.state.stats.warmth = 100;
+      this.state.stats.serenity = 100;
+      this.state.stats.satiety = clamp(this.state.stats.satiety + (hasGalley ? 26 : 14), 0, 100);
+      this.state.player.hp = 100;
+      window.NojiAudio.playSfx('cook');
+      this._progressQuests('cook', 'pour_over_coffee', 1);
+      if (this.isSeoyeonPresent() && !this.state.family.married) {
+        this.gainAffection(hasGalley ? 5 : 3, '차창 밖 풍경을 보며 따뜻한 차박 에스프레소를 나누었습니다');
+      } else {
+        this.notify(
+          hasGalley
+            ? '☕ 라마르조코 리네아 미니에서 진한 황금빛 크레마 에스프레소를 추출했습니다! (온기·평온 100%)'
+            : '☕ 차박 주전자로 따뜻한 모닝 커피를 내려 마셨습니다!'
+        );
+      }
+      return true;
+    }
+
+    // ========================================================================
+    // 텐트 스킨 구매 및 적용 시스템 (골드 & 개라지 한정 보석 스킨 지원)
+    // ========================================================================
+    buyTentSkin(skinId, useGems = false) {
       const skin = window.NojiData.TENT_SKINS.find((s) => s.id === skinId);
       if (!skin) return false;
       if (this.state.ownedSkins[skinId]) {
         return this.applyTentSkin(skinId);
       }
-      if (this.state.serenityPoints < skin.price) {
-        this.notify(`평온 포인트가 부족합니다. (필요: ${skin.price}P / 보유: ${this.state.serenityPoints}P)`);
-        return false;
+
+      const mustUseGems = useGems || (skin.price === 0 && skin.gemPrice > 0);
+      if (mustUseGems) {
+        if (!skin.gemPrice || !this.spendGems(skin.gemPrice)) {
+          this.notify(`💎 솔방울 보석이 부족합니다. (필요: ${skin.gemPrice}💎 / 보유: ${this.state.gems}💎)`);
+          return false;
+        }
+      } else {
+        if (!this.spendGold(skin.price)) {
+          this.notify(`🪙 캠핑 골드가 부족합니다. (필요: ${skin.price.toLocaleString()}G / 보유: ${this.state.gold.toLocaleString()}G)`);
+          return false;
+        }
       }
-      this.state.serenityPoints -= skin.price;
+
       this.state.ownedSkins[skinId] = true;
       this.applyTentSkin(skinId);
       window.NojiAudio.playSfx('discover');
@@ -642,20 +1109,19 @@
     }
 
     // ========================================================================
-    // 여자 노지 캠퍼 히로인 「한서연」 · 동행 · 결혼 · 아이 교육 시스템!
+    // 여자 노지 캠퍼 히로인 「한서연」 · 스타듀밸리식 5막 드라마틱 서사 시스템!
     // ========================================================================
     _spawnNPCCamp(forceHeroine) {
-      if (this.npcVisit && this.npcVisit.active) return;
+      if (this.npcVisit && this.npcVisit.active && !forceHeroine) return;
       const fam = this.state.family;
 
-      // 아직 동행 전(호감도 40 미만)이면 42% 확률(또는 강제 호출 시)로 여자 노지 캠퍼 한서연 등장!
       const spawnSeoyeon = forceHeroine || (!fam.companionActive && !fam.married && Math.random() < 0.42);
       const npcs = window.NojiData.NPCS;
       const chosen = npcs[Math.floor(Math.random() * npcs.length)];
 
       for (let tries = 0; tries < 40; tries++) {
         const ang = Math.random() * Math.PI * 2;
-        const r = 640 + Math.random() * 210; // 너무 가깝지 않은 호젓한 거리!
+        const r = 640 + Math.random() * 210;
         const nx = CAMP_CENTER.x + Math.cos(ang) * r;
         const ny = CAMP_CENTER.y + Math.sin(ang) * r * 0.72;
 
@@ -676,13 +1142,12 @@
             y: ny,
             life: 210
           };
-          // 장작이 부족할 때 서연이가 장작을 챙겨주는 따뜻한 이벤트!
           const totalWood = (this.state.inventory.firewood || 0) + (this.state.inventory.twig || 0);
           if (totalWood < 3) {
             this.addItem('firewood', 3);
-            this.notify(`💛 ${dirLabel} 숲가에 여성 백패커 [한서연]님이 텐트를 쳤습니다! "불씨가 약해 보여 참나무 장작 3개 두고 가요!"`);
+            this.notify(`💛 ${dirLabel} 숲가에 다큐 사진작가 백패커 [한서연]님이 텐트를 쳤습니다! "불씨가 약해 보여 장작 3개 두고 가요!"`);
           } else {
-            this.notify(`💛 ${dirLabel} 강변 숲가에 필름카메라를 든 여성 노지 캠퍼 [한서연]님이 박지를 폈습니다! 다가가 인사해보세요.`);
+            this.notify(`💛 ${dirLabel} 강변 숲가에 라이카 필름카메라를 든 [한서연]님이 박지를 폈습니다! 다가가 인사해보세요.`);
           }
         } else {
           this.npcVisit = {
@@ -712,12 +1177,10 @@
         }
       });
 
-      // 1) 동행/결혼 중인 한서연 AI
       if (this.seoyeonEntity) {
         const sy = this.seoyeonEntity;
         sy.aiTimer -= dt;
 
-        // 밤에 멧돼지가 가까이 오면 서연이가 호루라기/섬광으로 멧돼지를 잠시 경직시켜 도와줌!
         if (this.threat && this.threat.active && this.threat.type === 'boar' && this.timers.heroineHelp <= 0) {
           this.timers.heroineHelp = 14;
           this.threat.stunTimer = 1.6;
@@ -728,7 +1191,6 @@
 
         if (sy.aiTimer <= 0) {
           sy.aiTimer = 3.2 + Math.random() * 2.8;
-          // 플레이어가 앉아 있지 않은 여분 의자가 있으면 앉아서 커피/불멍!
           const freeChair = this.getPlacedGearList().find((g) => {
             const info = this.getGearInfo(g.gearId);
             return info && info.isChair && g.uid !== p.seatedUid;
@@ -780,14 +1242,12 @@
         }
       }
 
-      // 2) 아이 「하늘이」 AI (엄마·아빠 근처를 총총걸음으로 따라다니며 자연 관찰!)
       if (this.childEntity && fam.hasChild) {
         const ch = this.childEntity;
         ch.aiTimer -= dt;
         const dDad = dist(ch.x, ch.y, p.x, p.y);
 
         if (dDad > 175) {
-          // 아빠가 걸어가면 뒤를 쫄래쫄래 따라감!
           ch.vx = ((p.x - ch.x) / dDad) * 165;
           ch.vy = ((p.y - ch.y) / dDad) * 165;
           ch.facing = ch.vx >= 0 ? 1 : -1;
@@ -818,7 +1278,6 @@
         }
       }
 
-      // 3) 구조한 캠핑 반려견 「초코」 AI (보물 냄새 추적 · 맹수 조기 경보 · 화로 옆 낮잠!)
       if (this.dogEntity && fam.hasDog) {
         const dg = this.dogEntity;
         dg.aiTimer -= dt;
@@ -884,25 +1343,131 @@
       }
     }
 
-    gainAffection(amount, reasonText) {
+    // 챕터별 호감도 상한 게이트 (스토리 컷신을 감상해야 다음 막으로 호감도가 개방되어 극적 몰입감 유지!)
+    _getAffectionCapForChapter() {
+      const ch = this.state.family.storyChapter || 0;
+      if (ch === 0) return 28;
+      if (ch === 1) return 55;
+      if (ch === 2) return 82;
+      if (ch === 3) return 96;
+      return 100;
+    }
+
+    gainAffection(amount, reasonText, bypassCap = false) {
       const fam = this.state.family;
       fam.metSeoyeon = true;
+      const cap = bypassCap ? 100 : this._getAffectionCapForChapter();
       const prev = fam.affection || 0;
-      fam.affection = clamp(prev + amount, 0, 100);
+      fam.affection = clamp(Math.max(prev, Math.min(cap, prev + amount)), 0, 100);
 
-      if (prev < 40 && fam.affection >= 40 && !fam.companionActive) {
-        fam.companionActive = true;
-        if (this.npcVisit && this.npcVisit.isHeroine) {
-          this.npcVisit = null;
-        }
-        this._syncFamilyEntities();
-        this.addJournal('한서연 씨와 마음이 가까워져 이제 같은 박지에서 동행 캠핑을 즐기기로 했다! 다른 캠핑장에 갈 때도 함께 떠나기로 약속했다.');
-        this.notify('💕 [동행 캠핑 해금!] 서연님과의 호감도가 40%를 넘어 이제 내 박지에서 함께 캠핑하고 다음 노지로도 같이 이동합니다!');
-      } else if (prev < 100 && fam.affection >= 100 && !fam.married) {
-        this.notify('💍 [호감도 100% 달성!] 한서연님에게 마음을 고백하고 노지 스몰웨딩 결혼식을 올릴 수 있습니다! 서연님을 클릭해보세요!');
+      const nextStatus = this.getNextHeartChapterStatus();
+      if (nextStatus && nextStatus.ready) {
+        this.notify(`🎬 [서연 드라마 에피소드 개방!] '${nextStatus.chapter.title}' 조건 달성! [💕 인연·가족]에서 컷신을 감상하세요!`);
+      } else if (fam.affection >= cap && cap < 100) {
+        this.notify(`💛 ${reasonText || '서연님과 가까워졌습니다'} (호감도 ${fam.affection}% · 다음 스토리 막을 개방해보세요!)`);
       } else if (reasonText) {
         this.notify(`💛 ${reasonText} (서연 호감도 ${fam.affection}%)`);
       }
+    }
+
+    getNextHeartChapterStatus() {
+      const fam = this.state.family;
+      const chapters = window.NojiData.HEROINE.heartChapters || [];
+      const idx = fam.storyChapter || 0;
+      if (idx >= chapters.length) return null;
+
+      const ch = chapters[idx];
+      const s = this.state;
+      const missing = [];
+
+      if ((fam.affection || 0) < ch.reqAffection) missing.push(`호감도 ${ch.reqAffection}% (현재 ${Math.round(fam.affection || 0)}%)`);
+      if (ch.reqDay && s.day < ch.reqDay) missing.push(`${ch.reqDay}일차 이상 (현재 ${s.day}일차)`);
+      if (ch.reqPhotos && (s.photoAlbum || []).length < ch.reqPhotos) missing.push(`절경 필름 사진 ${ch.reqPhotos}장 촬영`);
+      if (ch.reqLevel && s.level < ch.reqLevel) missing.push(`캠퍼 Lv.${ch.reqLevel} 달성`);
+      if (ch.reqRingBox && !fam.ringCrafted && !(s.inventory.proposal_ring_box > 0)) {
+        missing.push('자작나무 수제 각인 반지함 제작 필요');
+      }
+
+      return {
+        chapter: ch,
+        ready: missing.length === 0,
+        missing
+      };
+    }
+
+    craftProposalRingBox() {
+      const fam = this.state.family;
+      if (fam.ringCrafted || (this.state.inventory.proposal_ring_box || 0) > 0) {
+        this.notify('💍 이미 세상에 단 하나뿐인 [자작나무 수제 각인 반지함]을 완성했습니다!');
+        return true;
+      }
+      if (!this.state.ownedGear.bush_knife) {
+        this.notify('🗡️ 반지함을 정교하게 조각하려면 기어샵의 [헬레 테마가미 나이프]가 필요합니다.');
+        return false;
+      }
+      if ((this.state.inventory.birch_log || 0) < 2) {
+        this.notify('🪵 [자작나무 원목 2개]가 필요합니다. 인제 자작나무 숲이나 설원에서 벌목하거나 보급받으세요!');
+        return false;
+      }
+      const hasGoldRingRelic = Boolean(this.state.treasuresFound.gold_ring);
+      if (!hasGoldRingRelic && (this.state.gold || 0) < 800) {
+        this.notify('🪙 순금 반지 세공 비용 800G(또는 노지 24K 금반지 발굴 기록)가 필요합니다.');
+        return false;
+      }
+
+      this.useItem('birch_log', 2);
+      if (!hasGoldRingRelic) this.spendGold(800);
+      this.addItem('proposal_ring_box', 1);
+      fam.ringCrafted = true;
+
+      window.NojiAudio.playSfx('discover');
+      this.addJournal('모닥불 불빛 아래 헬레 나이프로 하얀 자작나무 원목을 밤새 깎아 서연에게 줄 [수제 각인 반지함]을 완성했다.');
+      this.notify('💍 [자작나무 수제 각인 반지함] 제작 성공!! 이제 제4막 프러포즈 에피소드를 진행할 수 있습니다!');
+      this.save();
+      return true;
+    }
+
+    triggerNextHeartChapter() {
+      const status = this.getNextHeartChapterStatus();
+      if (!status) return false;
+      if (!status.ready) {
+        this.notify(`🔒 조건 미달성: ${status.missing.join(' · ')}`);
+        return false;
+      }
+
+      const fam = this.state.family;
+      const ch = status.chapter;
+      fam.storyChapter = ch.chapter;
+
+      if (ch.chapter === 1) {
+        this.addGold(350);
+        fam.affection = Math.max(fam.affection, 25);
+        this.addJournal(`[연애 제1막] 빗속에서 꺼진 스토브 대신 건넨 커피 한 잔으로 한서연과 서로의 이름을 나누었다.`);
+      } else if (ch.chapter === 2) {
+        fam.companionActive = true;
+        if (this.npcVisit && this.npcVisit.isHeroine) this.npcVisit = null;
+        this._syncFamilyEntities();
+        this.addGems(30);
+        fam.affection = Math.max(fam.affection, 50);
+        this.addJournal(`[연애 제2막] 새벽 물안개 전망대에서 상처를 나눈 뒤, 서연이 내 차량 조수석에 타고 전국 노지를 함께 여행하기로 했다!`);
+      } else if (ch.chapter === 3) {
+        this.addGems(50);
+        fam.affection = Math.max(fam.affection, 78);
+        this.addJournal(`[연애 제3막] 칠흑 같은 밤 숲길에서 발목을 삐끗한 서연을 후레쉬 불빛으로 구출하고 정식 연인이 되었다!`);
+      } else if (ch.chapter === 4) {
+        fam.affection = 100;
+        this.addJournal(`[연애 제4막] 쏟아지는 은하수 아래 직접 깎은 자작나무 반지함을 건네며 프러포즈했고, 서연이 눈물로 승낙했다!`);
+      }
+
+      this.heartEventState = { active: true, chapterData: ch };
+      window.NojiAudio.playSfx('discover');
+      if (this.onHeartEvent) this.onHeartEvent(ch);
+      this.save();
+      return ch;
+    }
+
+    closeHeartEvent() {
+      this.heartEventState = { active: false, chapterData: null };
     }
 
     isSeoyeonPresent() {
@@ -922,47 +1487,81 @@
       if (this.onOpenHeroine) this.onOpenHeroine();
     }
 
+    giveHeroineGift(itemId) {
+      const fam = this.state.family;
+      if (!this.isSeoyeonPresent()) {
+        this.notify('현재 서연님이 박지에 없습니다. 먼저 무전기로 초대해보세요!');
+        return null;
+      }
+      if (fam.lastGiftDay === this.state.day) {
+        this.notify('🎁 오늘은 이미 서연님에게 마음을 담은 선물을 건넸습니다. (텐트/차박 숙면 후 다음 날 다시 선물 가능)');
+        return '“오늘 주신 선물만으로도 마음이 벅차요! 내일 아침에 또 이야기 나눠요 😊”';
+      }
+      const info = window.NojiData.ITEMS[itemId];
+      if (!info || (this.state.inventory[itemId] || 0) <= 0) {
+        this.notify('선물할 아이템이 배낭에 없습니다.');
+        return null;
+      }
+
+      this.useItem(itemId, 1);
+      fam.lastGiftDay = this.state.day;
+      const isFav = (window.NojiData.HEROINE.favoriteGifts || []).includes(itemId);
+      const gain = isFav ? 11 : 5;
+      window.NojiAudio.playSfx(isFav ? 'discover' : 'pickup');
+      this.gainAffection(gain, isFav ? `취향 저격 선물 [${info.name}]에 서연님이 감동했습니다!` : `[${info.name}] 선물을 정성껏 건넸습니다`);
+
+      return isFav
+        ? `“세상에... 제가 제일 좋아하는 [${info.name}]이잖아요!! 제 취향을 어떻게 이렇게 꼭 기억해 주셨어요? 너무 감동이에요 💕”`
+        : `“저를 생각해서 챙겨주신 [${info.name}], 소중히 간직할게요. 고마워요!”`;
+    }
+
     heroineAction(type) {
       const fam = this.state.family;
+      const curDay = this.state.day;
+
       if (type === 'talk') {
-        if (this._heroineActionCooldowns.talk > 0) {
-          return '“모닥불 소리 들으면서 가만히 앉아만 있어도 참 행복하네요 😊” (잠시 후 다시 깊은 대화를 나눌 수 있습니다)';
+        if (fam.lastTalkDay === curDay && !fam.married) {
+          return '“오늘 나눈 진솔한 이야기들을 모닥불 보면서 곱씹어보고 있어요. 내일 또 깊은 이야기 들려주세요 😊” (깊은 대화 호감도는 하루 1회 상승합니다)';
         }
-        this._heroineActionCooldowns.talk = 10;
-        this.gainAffection(12, '서연님과 따뜻한 노지 이야기를 나누었습니다');
-        this.state.serenityPoints += 8;
+        fam.lastTalkDay = curDay;
+        if (!fam.married) {
+          this.gainAffection(7, `${curDay}일차 진솔한 모닥불 대화를 나누었습니다`);
+        }
         window.NojiAudio.playSfx('pickup');
         if (fam.married) {
-          return '“여보, 우리 하늘이랑 이렇게 맑은 공기 마시며 캠핑할 수 있어서 매일매일이 선물 같아요 💕”';
+          return '“여보, 우리 가족이 함께 빗소리 들으며 캠핑할 수 있어서 매일이 영화 같은 날들이에요 💕”';
         }
-        if (fam.affection >= 75) {
-          return '“당신 옆자리 커밋체어에 앉아 있을 때가 세상에서 제일 포근해요. 평생 이렇게 같이 다닐 수 있다면 얼마나 좋을까요?”';
+        if ((fam.storyChapter || 0) >= 3) {
+          return '“어둠 속에서 당신이 비춰준 후레쉬 불빛을 평생 잊지 못할 거예요. 이제 당신 없는 노지는 상상도 안 돼요.”';
         }
-        if (fam.affection >= 40) {
-          return '“지프 조수석에 앉아 다음 노지로 달릴 때 바람 냄새가 너무 좋아요! 오늘은 같이 맛있는 거 해 먹어요!”';
+        if ((fam.storyChapter || 0) >= 2) {
+          return '“당신 차 조수석에 앉아 창밖 산능선을 찍을 때가 가장 설레요. 다음엔 또 어디로 떠나볼까요?”';
         }
-        return '“혼자 백패킹 다닐 땐 밤에 멧돼지 소리만 나도 무서웠는데, 근처에 계셔주니 정말 든든해요!”';
+        return '“처음엔 낯선 분이라 조심스러웠는데, 조용히 불씨를 돌보시는 모습이 참 믿음직스러워요.”';
       }
 
       if (type === 'dine') {
-        if (this._heroineActionCooldowns.dine > 0) {
-          return '“방금 같이 먹은 음식 덕분에 아직 배도 마음도 든든해요! ☕”';
+        if (fam.lastDineDay === curDay) {
+          return '“오늘 함께 마신 커피 향기가 아직도 입안에 은은하게 남아 있어요 ☕ (티타임은 하루 1회)”';
         }
-        this._heroineActionCooldowns.dine = 14;
-        this.state.stats.satiety = clamp(this.state.stats.satiety + 38, 0, 100);
+        fam.lastDineDay = curDay;
+        this.state.stats.satiety = clamp(this.state.stats.satiety + 36, 0, 100);
         this.state.stats.warmth = clamp(this.state.stats.warmth + 30, 0, 100);
         this.state.stats.serenity = 100;
-        this.state.serenityPoints += 14;
-        this.addItem('coffee_bean', 1);
         window.NojiAudio.playSfx('cheers');
-        this.gainAffection(16, '서연님과 시에라컵을 부딪히며 따뜻한 식사와 커피를 나누었습니다');
-        return '“직접 내려주신 커피랑 따뜻한 요리 정말 최고예요! 답례로 제가 아끼던 게이샤 원두도 나눠드릴게요 ☕💛”';
+        if (!fam.married) {
+          this.gainAffection(6, '서연님과 시에라컵을 부딪히며 따뜻한 티타임을 가졌습니다');
+        }
+        return '“따뜻한 시에라컵 온기가 손끝까지 전해지네요. 오늘 하루 중 제일 평화로운 순간이에요 ☕💛”';
       }
 
       if (type === 'wedding') {
-        if (fam.affection < 100 || fam.married) return null;
+        if ((fam.storyChapter || 0) < 4 || fam.affection < 100 || fam.married) {
+          this.notify('💍 결혼식을 올리려면 [제1막~제4막 스토리 이벤트]와 [수제 자작나무 반지함 프러포즈]를 먼저 완료해야 합니다!');
+          return null;
+        }
         this.triggerWeddingCeremony();
-        return '결혼식을 시작합니다!';
+        return '자작나무 숲 스몰웨딩 결혼식을 시작합니다!';
       }
 
       if (type === 'start_child') {
@@ -982,7 +1581,6 @@
     _checkCoupleAndChildMissions(eventType, detailId) {
       const fam = this.state.family;
 
-      // 1) 커플 동행 미션 체크 (서연이가 함께 있을 때)
       if (this.isSeoyeonPresent() && !fam.married) {
         window.NojiData.HEROINE.coupleMissions.forEach((m) => {
           if (fam.coupleMissionsDone[m.id]) return;
@@ -994,15 +1592,15 @@
 
           if (matched) {
             fam.coupleMissionsDone[m.id] = true;
-            this.state.serenityPoints += m.pointsReward;
+            const gReward = m.goldReward || m.pointsReward || 320;
+            this.addGold(gReward);
             window.NojiAudio.playSfx('discover');
             this.addJournal(`[서연과의 동행 미션 달성] ${m.title} — 잊지 못할 둘만의 노지 추억이 쌓였다.`);
-            this.gainAffection(m.affectionReward, `커플 미션 [${m.title}] 달성! (+${m.pointsReward}P)`);
+            this.gainAffection(m.affectionReward, `커플 미션 [${m.title}] 달성! (+${gReward}G)`);
           }
         });
       }
 
-      // 2) 아이 「하늘이」 자연학교 5단계 캠핑 교육 미션 체크!
       if (fam.married && fam.hasChild && !fam.childGraduated) {
         const curMission = window.NojiData.HEROINE.childMissions.find((cm) => cm.step === fam.childStep);
         if (!curMission) return;
@@ -1015,8 +1613,9 @@
         if (curMission.id === 'kid_lnt' && eventType === 'lnt') cleared = true;
 
         if (cleared) {
-          this.state.serenityPoints += curMission.pointsReward;
-          this.state.harmony += 10;
+          const gReward = curMission.goldReward || curMission.pointsReward || 450;
+          this.addGold(gReward);
+          this.state.harmony += 12;
           window.NojiAudio.playSfx('discover');
 
           if (this.childEntity) {
@@ -1027,13 +1626,13 @@
           if (fam.childStep >= 5) {
             fam.childGraduated = true;
             fam.childStep = 6;
-            // 졸업 특별 보상으로 미드나잇 성좌 한정판 텐트 스킨 증정!
             this.state.ownedSkins.midnight_constellation = true;
-            this.notify('🏆 [아이 캠핑 자연학교 전 과정 수료!!] 하늘이가 어엿한 주니어 노지 캠퍼로 성장했습니다! 특별 보상으로 [미드나잇 성좌 텐트 스킨]이 해금되었습니다!');
+            this.addGems(80);
+            this.notify('🏆 [아이 캠핑 자연학교 전 과정 수료!!] 특별 보상으로 [미드나잇 아스트랄 골드 스킨]과 +80💎이 해금되었습니다!');
           } else {
             fam.childStep += 1;
             const nextM = window.NojiData.HEROINE.childMissions.find((cm) => cm.step === fam.childStep);
-            this.notify(`🌱 하늘이 교육 성공! ${curMission.kidDialogue} (+${curMission.pointsReward}P) → 다음 미션: ${nextM ? nextM.title : ''}`);
+            this.notify(`🌱 하늘이 교육 성공! ${curMission.kidDialogue} (+${gReward}G) → 다음 미션: ${nextM ? nextM.title : ''}`);
           }
         }
       }
@@ -1043,10 +1642,11 @@
       const fam = this.state.family;
       fam.married = true;
       fam.companionActive = true;
-      // 결혼 축하 선물로 노르디스크 아스가르드 면 벨텐트 & 나바호 스킨 증정!
+      fam.storyChapter = Math.max(4, fam.storyChapter || 4);
       this.state.ownedGear.bell_tent = Math.max(1, this.state.ownedGear.bell_tent || 0);
       this.state.ownedSkins.pendleton_navajo = true;
-      this.state.serenityPoints += 50;
+      this.addGold(1200);
+      this.addGems(100);
 
       this._syncFamilyEntities();
       this.weddingState.active = true;
@@ -1054,7 +1654,7 @@
       window.NojiAudio.playSfx('cheers');
       setTimeout(() => window.NojiAudio.playSfx('discover'), 350);
 
-      this.addJournal('자작나무 숲 가랜드 불빛 아래서 한서연과 백년가약을 맺었다! 이웃 캠퍼들이 노르디스크 벨텐트와 나바호 스킨을 결혼 선물로 주었다.');
+      this.addJournal('자작나무 숲 가랜드 불빛 아래서 한서연과 백년가약을 맺었다! 이웃 캠퍼들이 노르디스크 아스가르드 벨텐트와 나탈디자인 나바호 스킨을 결혼 선물로 주었다.');
 
       if (this.onWedding) {
         this.onWedding();
@@ -1087,7 +1687,7 @@
         const line = info.talkLines[Math.floor(Math.random() * info.talkLines.length)];
         if (!this.npcVisit.talked) {
           this.npcVisit.talked = true;
-          this.state.serenityPoints += 6;
+          this.addGold(35);
           this.gainMastery('nature', 12);
           this.gainXp(10);
           window.NojiAudio.playSfx('pickup');
@@ -1101,7 +1701,7 @@
         this.state.stats.satiety = clamp(this.state.stats.satiety + 42, 0, 100);
         this.state.stats.warmth = clamp(this.state.stats.warmth + 24, 0, 100);
         this.state.stats.serenity = clamp(this.state.stats.serenity + 28, 0, 100);
-        this.state.serenityPoints += 12;
+        this.addGold(65);
         this.gainMastery('cooking', 16);
         this.gainXp(20);
 
@@ -1110,7 +1710,7 @@
         window.NojiAudio.playSfx('cook');
         this.spawnFloatingText(this.npcVisit.x, this.npcVisit.y - 68, `🍲 ${info.foodName} 함께 식사!`, '#ffe299');
         this.addJournal(`[${info.name}]님과 모닥불에 둘러앉아 [${info.foodName}]을(를) 나눠 먹었다.`);
-        return `[${info.foodName}]을(를) 맛있게 나눠 먹었습니다! 답례로 [${giftName} 2개]도 선물 받았습니다.`;
+        return `[${info.foodName}]을(를) 맛있게 나눠 먹었습니다! 답례로 [${giftName} 2개]와 +65G를 받았습니다.`;
       }
 
       if (actionType === 'drink') {
@@ -1119,13 +1719,13 @@
         this.state.stats.warmth = clamp(this.state.stats.warmth + 36, 0, 100);
         this.state.stats.serenity = clamp(this.state.stats.serenity + 35, 0, 100);
         this.state.player.hp = 100;
-        this.state.serenityPoints += 15;
+        this.addGold(75);
         this.gainXp(22);
 
         window.NojiAudio.playSfx('cheers');
         this.spawnFloatingText(this.npcVisit.x, this.npcVisit.y - 68, `🥂 짠—! (${info.drinkName})`, '#ffd88a');
         this.addJournal(`[${info.name}]님과 모닥불 앞에서 [${info.drinkName}] 잔을 기울였다.`);
-        return `모닥불 앞에서 [${info.drinkName}] 잔을 기울이며 깊은 정취를 나누었습니다! (+15 평온 P)`;
+        return `모닥불 앞에서 [${info.drinkName}] 잔을 기울이며 깊은 정취를 나누었습니다! (+75G)`;
       }
       return null;
     }
@@ -1210,21 +1810,22 @@
           const wasBear = th.type === 'bear';
           th.active = false;
           this.threat = null;
-          const pts = wasBear ? 30 : 15;
-          this.state.serenityPoints += pts;
+          const goldReward = wasBear ? 140 : 65;
+          this.addGold(goldReward);
           this.gainXp(wasBear ? 26 : 15);
           window.NojiAudio.playSfx('discover');
+          const vName = this.getActiveVehicleInfo().name.split('(')[0].trim();
           if (wasBear) {
-            this.addJournal('한밤중 반달가슴곰이 박지에 나타났으나 지프 문을 잠그고 대피해 구사일생했다!');
-            this.notify(`🚙 차 문을 단단히 잠가 반달가슴곰이 산속으로 물러갔습니다! 생존 미션 성공! (+${pts} 평온 P)`);
+            this.addJournal(`한밤중 반달가슴곰이 박지에 나타났으나 [${vName}] 문을 잠그고 대피해 구사일생했다!`);
+            this.notify(`🚐 차 문을 단단히 잠가 반달가슴곰이 산속으로 물러갔습니다! 생존 보너스 (+${goldReward}G)`);
           } else {
-            this.notify(`🚙 지프 안으로 대피해 멧돼지가 숲으로 사라졌습니다! (+${pts} 평온 P)`);
+            this.notify(`🚐 차량 안으로 대피해 멧돼지가 숲으로 사라졌습니다! (+${goldReward}G)`);
           }
         }
         return;
       }
 
-      if (th.type === 'bear' && p.pose === 'walk' && dist(p.x, p.y, this.jeep.x, this.jeep.y) < 98) {
+      if (th.type === 'bear' && p.pose === 'walk' && dist(p.x, p.y, this.jeep.x, this.jeep.y) < 104) {
         this.interactJeep();
         return;
       }
@@ -1233,10 +1834,10 @@
       if (th.type === 'boar' && (dPlayer > 860 || th.lifeTimer <= 0)) {
         th.active = false;
         this.threat = null;
-        this.state.serenityPoints += 15;
+        this.addGold(55);
         this.gainXp(14);
         window.NojiAudio.playSfx('discover');
-        this.notify('🐗 야생 멧돼지를 무사히 따돌렸습니다! (+15 평온 P)');
+        this.notify('🐗 야생 멧돼지를 무사히 따돌렸습니다! (+55G)');
         return;
       }
 
@@ -1368,7 +1969,7 @@
       this.spawnFloatingText(
         th.x,
         th.y - 88,
-        hasGoldAxe ? `✨ 산신령 금도끼 일격필살!! (-${dmg})` : `🪓 그란포스 도끼 강타! (-${dmg})`,
+        hasGoldAxe ? `✨ 산신령 금도끼 일격필살!! (-${dmg})` : `🪓 오노 케즈루 도끼 강타! (-${dmg})`,
         '#ffd166'
       );
 
@@ -1376,30 +1977,37 @@
         th.active = false;
         this.threat = null;
         this.addItem('boar_meat', 2);
-        this.state.serenityPoints += 25;
+        this.addGold(120);
         this.gainMastery('bushcraft', 24);
         this.gainXp(25);
         window.NojiAudio.playSfx('discover');
-        this.spawnFloatingText(p.x, p.y - 104, '🏆 멧돼지 퇴치! (+멧돼지 뒷다리살 x2)', '#ffe58f');
+        this.spawnFloatingText(p.x, p.y - 104, '🏆 멧돼지 퇴치! (+바비큐육 x2 · +120G)', '#ffe58f');
         this.addJournal('한밤중 박지를 습격한 야생 멧돼지를 도끼로 물리치고 바비큐용 고기를 얻었다!');
-        this.notify('🐗 도끼로 야생 멧돼지를 물리쳤습니다! [야생 멧돼지 뒷다리살 2개] & [+25 평온 P] 획득!');
+        this.notify('🐗 도끼로 야생 멧돼지를 물리쳤습니다! [야생 멧돼지 바비큐육 2개] & [+120G] 획득!');
       }
       return true;
     }
 
     interactJeep() {
       const p = this.state.player;
+      const vehInfo = this.getActiveVehicleInfo();
+      const shortName = vehInfo.name.split('(')[0].trim();
+
       if (p.inJeep) {
         if (this.threat && this.threat.active && this.threat.type === 'bear') {
           this.notify('🐻 아직 차 바로 밖에 반달가슴곰이 있습니다! 잠시만 기다리면 물러갑니다!');
           return;
         }
-        p.inJeep = false;
-        p.pose = 'stand';
-        p.x = this.jeep.x + 25;
-        p.y = this.jeep.y + 52;
-        window.NojiAudio.playSfx('place');
-        this.notify('🚙 지프 문을 열고 다시 노지로 나왔습니다.');
+        if (this.interiorState.active) {
+          this.exitCamperInterior();
+        } else {
+          p.inJeep = false;
+          p.pose = 'stand';
+          p.x = this.jeep.x + 28;
+          p.y = this.jeep.y + 54;
+          window.NojiAudio.playSfx('place');
+        }
+        this.notify(`${vehInfo.icon} [${shortName}] 문을 열고 다시 노지로 나왔습니다.`);
         return;
       }
 
@@ -1412,14 +2020,21 @@
 
       if (this.threat && this.threat.active) {
         const withFam = this.seoyeonEntity ? '가족과 함께 ' : '';
-        this.spawnFloatingText(this.jeep.x, this.jeep.y - 110, '🔒 철컥! 지프 도어 잠금 완료!', '#a3f7b5');
-        this.notify(`🚙 ${withFam}지프 안으로 재빨리 대피해 문을 잠갔습니다! 밖의 맹수가 곧 물러갑니다...`);
+        this.spawnFloatingText(this.jeep.x, this.jeep.y - 110, `🔒 철컥! ${shortName} 도어 잠금 완료!`, '#a3f7b5');
+        this.notify(`${vehInfo.icon} ${withFam}[${shortName}] 안으로 재빨리 대피해 문을 잠갔습니다! 밖의 맹수가 곧 물러갑니다...`);
+        return;
+      }
+
+      // 엔드컨텐츠 #3: 캠퍼밴 / 디펜더 / 유니모그는 탑승 시 [실내 원목 차박 인테리어 뷰]로 입장!
+      if (vehInfo.hasInterior) {
+        this.enterCamperInterior();
+        this.notify(`${vehInfo.icon} [${shortName}] 실내 차박 라운지에 입장했습니다! 창밖 풍경과 실내 커스텀을 즐겨보세요.`);
       } else {
         this.spawnFloatingText(this.jeep.x, this.jeep.y - 106, '🔋 후레쉬 100% 완충 & 지프 탑승', '#ffe599');
         this.notify(
           neededCharge
-            ? '🚙 지프 시거잭으로 오라이트 후레쉬 배터리를 100% 완충했습니다! ([Space]로 하차)'
-            : '🚙 든든한 구형 지프 체로키에 탑승했습니다. ([Space]로 하차)'
+            ? '🚙 지프 시거잭으로 후레쉬 배터리를 100% 완충했습니다! ([Space]로 하차)'
+            : '🚙 1996 지프 체로키 XJ에 탑승했습니다. ([⛺ 기어·차고]에서 캠퍼밴·유니모그를 해금하면 실내 차박 뷰가 열립니다!)'
         );
       }
     }
@@ -1428,6 +2043,7 @@
       this.threat = null;
       this.cancelFishing();
       this.chopTask.active = false;
+      this.interiorState.active = false;
       this.state.player.targetX = null;
       this.state.player.targetY = null;
       this.state.player.pose = 'stand';
@@ -1442,8 +2058,8 @@
     dischargeFromICU() {
       this.icuState.active = false;
       const s = this.state;
-      const copay = Math.min(s.serenityPoints, 10);
-      s.serenityPoints -= copay;
+      const copay = Math.min(s.gold || 0, 120);
+      this.spendGold(copay);
 
       s.day += 1;
       s.timeOfDay = 7.2;
@@ -1458,7 +2074,7 @@
       s.stats.serenity = 80;
 
       window.NojiAudio.playSfx('discover');
-      this.notify(`🏥 무사히 퇴원하여 ${s.day}일차 물안개 아침 박지로 복귀했습니다! (치료비 ${copay}P · 후레쉬 100% 완충)`);
+      this.notify(`🏥 무사히 퇴원하여 ${s.day}일차 아침 박지로 복귀했습니다! (응급 치료비 ${copay}G · 후레쉬 100% 완충)`);
       this.save();
     }
 
@@ -1495,7 +2111,7 @@
     // 메인 시뮬레이션 루프
     // ========================================================================
     update(dt) {
-      if (this.icuState.active || this.weddingState.active || this.vistaState.active) return;
+      if (this.icuState.active || this.weddingState.active || this.vistaState.active || this.heartEventState.active) return;
 
       const s = this.state;
       const p = s.player;
@@ -1503,6 +2119,7 @@
       if (this.axeSwingTimer > 0) this.axeSwingTimer = Math.max(0, this.axeSwingTimer - dt);
       if (this.guitarTimer > 0) this.guitarTimer = Math.max(0, this.guitarTimer - dt);
       if (this.timers.guitarCooldown > 0) this.timers.guitarCooldown = Math.max(0, this.timers.guitarCooldown - dt);
+      if (this.timers.adDroneCooldown > 0) this.timers.adDroneCooldown = Math.max(0, this.timers.adDroneCooldown - dt);
       if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - dt);
       if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 1.4);
 
@@ -1602,15 +2219,18 @@
         }
       });
 
-      // RTX 5090 리그 & 반중력 플라즈마 랜턴 온기/채굴 시너지
+      // RTX 5090 리그 & 캠퍼밴 스타링크 데스크 온기/연산 수익 시너지
       const rtxRig = gearList.find((g) => g.gearId === 'rtx5090_rig');
-      if (rtxRig) {
-        if (dist(p.x, p.y, rtxRig.x, rtxRig.y) < 300) activeFireHeat += 32;
+      const inStarlinkCabin = this.interiorState.active && Boolean(s.interiorModules?.starlink_desk);
+      if (rtxRig || inStarlinkCabin) {
+        if (rtxRig && dist(p.x, p.y, rtxRig.x, rtxRig.y) < 300) activeFireHeat += 32;
         this.timers.rtxMine -= dt;
         if (this.timers.rtxMine <= 0) {
-          this.timers.rtxMine = 14;
-          s.serenityPoints += 3;
-          this.spawnFloatingText(rtxRig.x, rtxRig.y - 44, '🖥️ RTX 5090 풀로드 채굴! (+3P · 동계 난방중)', '#94d82d');
+          this.timers.rtxMine = 20;
+          this.addGold(28);
+          if (rtxRig && !this.interiorState.active) {
+            this.spawnFloatingText(rtxRig.x, rtxRig.y - 44, '🖥️ RTX 5090 연산 정산! (+28G · 난방 가동중)', '#94d82d');
+          }
         }
       }
       gearList.forEach((g) => {
@@ -1706,9 +2326,10 @@
 
       const envTemp = this.getAmbientTemperature();
       const underCover = this.isCoveredByTarp(p.x, p.y);
-      const inShelter = p.pose === 'sleep' || p.inJeep;
+      const inShelter = p.pose === 'sleep' || p.inJeep || this.interiorState.active;
+      const cabinStoveBonus = (this.interiorState.active && s.interiorModules?.cubic_stove) ? 45 : 0;
 
-      let targetWarmth = clamp(50 + (envTemp - 8) * 1.8 + activeFireHeat + (underCover ? 8 : 0) + (inShelter ? 28 : 0), 22, 100);
+      let targetWarmth = clamp(50 + (envTemp - 8) * 1.8 + activeFireHeat + cabinStoveBonus + (underCover ? 8 : 0) + (inShelter ? 28 : 0), 22, 100);
       if (s.weather === 'rain' && !underCover && !inShelter) targetWarmth -= 14;
       if (s.weather === 'snow' && !underCover && !inShelter) targetWarmth -= 20;
 
@@ -1717,18 +2338,15 @@
 
       const comfortAura = this._calculateSiteComfort();
       const familyBonus = (s.family.companionActive ? 8 : 0) + (s.family.hasChild ? 8 : 0);
-      const serenityTarget = clamp(58 + comfortAura * 0.45 + familyBonus + (activeFireHeat > 8 ? 18 : 0) - this.cleanNodes.length * 6, 30, 100);
-      s.stats.serenity += (serenityTarget - s.stats.serenity) * dt * 0.08;
+      const vinylMult = (this.interiorState.active && s.interiorModules?.vinyl_audio) ? 1.8 : 1.0;
+      const serenityTarget = clamp(58 + comfortAura * 0.45 + familyBonus + (activeFireHeat > 8 || cabinStoveBonus > 0 ? 18 : 0) - this.cleanNodes.length * 6, 30, 100);
+      s.stats.serenity += (serenityTarget - s.stats.serenity) * dt * 0.08 * vinylMult;
 
+      // 상용화 경제 개편: 가만히 서 있기만 해도 돈이 무한정 쌓이던 현상 제거! (불멍 시 평온도·경험치만 소량 회복, 골드는 의뢰·납품·탐험으로 획득!)
       this.timers.serenityTick -= dt;
       if (this.timers.serenityTick <= 0) {
-        this.timers.serenityTick = 4.0;
-        if (activeFireHeat > 5 || p.pose === 'sit' || p.pose === 'sleep') {
-          let gain = 1;
-          if (p.pose === 'sit' && activeFireHeat > 10) gain += 1;
-          if ((s.weather === 'rain' || s.weather === 'snow') && underCover && activeFireHeat > 8) gain += 1;
-          if (this.isCozyFlow()) gain += 1;
-          s.serenityPoints += gain;
+        this.timers.serenityTick = 5.0;
+        if (activeFireHeat > 5 || p.pose === 'sit' || p.pose === 'sleep' || this.interiorState.active) {
           this.gainXp(2);
         }
       }
@@ -2254,7 +2872,7 @@
 
     carveFeatherstick() {
       if (!this.state.ownedGear.bush_knife) {
-        this.notify('🗡️ 페더스틱을 깎으려면 [모라나이프 가버그]가 필요합니다.');
+        this.notify('🗡️ 페더스틱을 깎으려면 [헬레 테마가미 나이프]가 필요합니다.');
         return false;
       }
       const src = (this.state.inventory.firewood || 0) > 0 ? 'firewood' : ((this.state.inventory.birch_firewood || 0) > 0 ? 'birch_firewood' : null);
@@ -2267,7 +2885,7 @@
       this.gainMastery('bushcraft', 15);
       this.gainXp(10);
       window.NojiAudio.playSfx('pickup');
-      this.notify('🪶 모라나이프로 얇고 고운 [페더스틱 2개]를 깎았습니다!');
+      this.notify('🪶 헬레 테마가미 나이프로 얇고 고운 [수제 페더스틱 2개]를 깎았습니다!');
       return true;
     }
 
@@ -2299,6 +2917,7 @@
 
       this.gainMastery('bushcraft', 9);
       this.gainXp(8);
+      this._progressQuests('fire', fuelId, 1);
       this._checkCoupleAndChildMissions('fire', fuelId);
 
       if (!wasLit) {
@@ -2372,24 +2991,46 @@
     sleepUntilMorning() {
       if (this.threat && this.threat.active) {
         this.notify('⚠️ 먼저 밖의 야생동물 위협에서 벗어나야 잠들 수 있습니다!');
-        return;
+        return false;
       }
       const s = this.state;
-      s.day += s.timeOfDay > 6.5 ? 1 : 0;
+      s.day += 1;
+      s.dayInSeason += 1;
+      if (s.dayInSeason > 5) {
+        s.dayInSeason = 1;
+        s.seasonIndex = (s.seasonIndex + 1) % 4;
+      }
       s.timeOfDay = 5.8; // 물안개가 피어오르는 새벽녘 05:48 기상!
       this._remindedFlashlightTonight = false;
-      s.stats.warmth = 95;
-      s.stats.serenity = 96;
+      s.stats.warmth = 98;
+      s.stats.serenity = 98;
+      s.stats.satiety = clamp(s.stats.satiety - 10, 35, 100);
       s.player.hp = 100;
-      s.player.pose = 'stand';
-      s.player.inJeep = false;
+      s.player.flashlightBattery = 100;
+      if (!this.interiorState.active) {
+        s.player.pose = 'stand';
+        s.player.inJeep = false;
+      }
       this._rollWeather();
-      this.addJournal(`${s.day}일차 새벽, 텐트 지퍼를 열자 물가 위로 신비로운 아침 물안개가 피어오르고 있었다.`);
+
+      let passMsg = '';
+      if (s.clubPassActive) {
+        this.addGems(40);
+        passMsg = ' · 🌲클럽패스 아침 보석 +40💎 지급!';
+      }
+
+      const sleepPlace = this.interiorState.active ? this.getActiveVehicleInfo().name.split('(')[0].trim() : '텐트';
+      this.addJournal(`${s.day}일차 새벽, [${sleepPlace}]에서 숙면한 뒤 물안개 피어오르는 아침을 맞이했다.`);
       window.NojiAudio.playSfx('discover');
-      this.notify(`🌅 포근히 숙면하고 ${s.day}일차 새벽 05:48 물안개 피는 아침에 눈을 떴습니다!`);
+      this.notify(`🌅 포근히 숙면하고 ${s.day}일차 새벽 05:48 물안개 아침에 눈을 떴습니다!${passMsg}`);
+      this.save();
+      return true;
     }
 
     hasLitFire() {
+      if (this.interiorState.active && (this.state.interiorModules?.espresso_galley || this.state.interiorModules?.cubic_stove)) {
+        return true;
+      }
       return this.getPlacedGearList().some((g) => {
         const info = this.getGearInfo(g.gearId);
         return info && info.category === 'fire' && g.lit && (g.fuel || 0) > 2;
@@ -2411,7 +3052,7 @@
       return false;
     }
 
-    cookRecipe(recipeId) {
+    cookRecipe(recipeId, forDelivery = false) {
       const r = window.NojiData.RECIPES.find((x) => x.id === recipeId);
       if (!r) return false;
       if (r.needFire && !this.hasLitFire()) {
@@ -2435,8 +3076,26 @@
       const hasGriddle = Boolean(this.state.ownedGear.cast_griddle);
       const hasTable = this.getPlacedGearList().some((g) => g.gearId === 'wood_table');
       const cookLv = this.getMasteryLevel('cooking');
-      let mult = 1 + (hasGriddle ? 0.25 : 0) + (hasTable ? 0.2 : 0) + (cookLv - 1) * 0.08;
+      let mult = 1 + (hasGriddle ? 0.30 : 0) + (hasTable ? 0.2 : 0) + (cookLv - 1) * 0.08;
       if (r.rainBonus && (this.state.weather === 'rain' || this.state.weather === 'snow')) mult *= r.rainBonus;
+
+      const isFirst = !this.state.compendium.recipes[r.id];
+      this.state.compendium.recipes[r.id] = (this.state.compendium.recipes[r.id] || 0) + 1;
+
+      this.gainMastery('cooking', 18);
+      this.gainXp(r.xp + (isFirst ? 15 : 0));
+      this._progressQuests('cook', r.id, 1);
+      this._checkCoupleAndChildMissions('cook', r.id);
+      window.NojiAudio.playSfx('cook');
+
+      if (forDelivery) {
+        const deliveryGold = Math.round((r.sellBonus || 120) * (1 + (hasGriddle ? 0.20 : 0) + (cookLv - 1) * 0.06));
+        this.addGold(deliveryGold);
+        if (isFirst) this.addGems(10);
+        this.spawnFloatingText(this.state.player.x, this.state.player.y - 96, `📦 ${r.name} 납품! (+${deliveryGold}G)`, '#ffd43b');
+        this.notify(`📦 산장 테이크아웃 납품 완료! [${r.name}] 정산금 +${deliveryGold}G${isFirst ? ' · 첫 레시피 +10💎' : ''} 획득!`);
+        return true;
+      }
 
       const wGain = Math.round(r.warmth * mult);
       const satGain = Math.round(r.satiety * mult);
@@ -2447,28 +3106,29 @@
       this.state.stats.serenity = clamp(this.state.stats.serenity + serGain, 0, 100);
       this.state.player.hp = Math.min(100, (this.state.player.hp ?? 100) + 25);
 
-      const isFirst = !this.state.compendium.recipes[r.id];
-      this.state.compendium.recipes[r.id] = (this.state.compendium.recipes[r.id] || 0) + 1;
-
-      const pts = isFirst ? 12 : 5;
-      this.state.serenityPoints += pts;
-      this.gainMastery('cooking', 18);
-      this.gainXp(r.xp + (isFirst ? 15 : 0));
-
-      // 서연이가 곁에 있을 때 요리하면 호감도 자연 상승!
-      if (this.isSeoyeonPresent() && !this.state.family.married) {
-        this.gainAffection(hasGriddle ? 8 : 6, `[${r.name}] 향기에 서연님이 미소 짓습니다`);
+      const firstGold = isFirst ? 110 : 0;
+      if (firstGold > 0) {
+        this.addGold(firstGold);
+        this.addGems(8);
       }
-      this._checkCoupleAndChildMissions('cook', r.id);
 
-      window.NojiAudio.playSfx('cook');
-      this.spawnFloatingText(this.state.player.x, this.state.player.y - 96, `${r.icon} ${r.name} 완성! (+${pts} 평온)`, '#ffe099');
+      // 서연이가 곁에 있을 때 함께 식사하면 소폭 호감도 상승 (급격한 폭등 방지를 위해 +3~4%로 밸런싱!)
+      if (this.isSeoyeonPresent() && !this.state.family.married) {
+        this.gainAffection(hasGriddle ? 4 : 3, `[${r.name}] 향기에 서연님이 미소 짓습니다`);
+      }
+
+      this.spawnFloatingText(
+        this.state.player.x,
+        this.state.player.y - 96,
+        `${r.icon} ${r.name} 완성!${isFirst ? ` (+${firstGold}G · +8💎)` : ''}`,
+        '#ffe099'
+      );
 
       if (isFirst) {
         this.addJournal(`모닥불 위에서 처음으로 [${r.name}]을(를) 완성했다.`);
-        this.notify(`🍳 첫 요리 도감 등록! [${r.name}] 완성 (+${pts} 평온 포인트)`);
+        this.notify(`🍳 첫 요리 도감 등록! [${r.name}] 완성 (+${firstGold}G · +8💎)`);
       } else {
-        this.notify(`${r.icon} 따뜻한 [${r.name}]을(를) 즐겼습니다!`);
+        this.notify(`${r.icon} 따뜻한 [${r.name}]을(를) 맛있게 즐겼습니다!`);
       }
 
       if (this.cleanNodes.length < 3 && Math.random() < 0.35) {
@@ -2584,27 +3244,28 @@
       const isFirst = !this.state.compendium.fish[fishId];
       this.state.compendium.fish[fishId] = (this.state.compendium.fish[fishId] || 0) + 1;
 
-      const basePts = isFirst ? 12 : 5;
-      const pts = isPerfect ? basePts * 2 : basePts;
-      this.state.serenityPoints += pts;
+      const catchGold = (isFirst ? 90 : 0) + (isPerfect ? 25 : 0);
+      if (catchGold > 0) this.addGold(catchGold);
+      if (isFirst) this.addGems(8);
       this.gainMastery('fishing', isPerfect ? 26 : 18);
       this.gainXp((isFirst ? 24 : 12) + (isPerfect ? 10 : 0));
 
+      this._progressQuests('fish', fishId, 1);
       this._checkCoupleAndChildMissions('fish', fishId);
 
       window.NojiAudio.playSfx(isFirst || isPerfect ? 'discover' : 'splash');
       this.spawnFloatingText(
         this.state.player.x,
         this.state.player.y - 88,
-        `${isPerfect ? '🎯 대물 손맛!! ' : ''}${item.icon} ${item.name} (+${pts}P)`,
+        `${isPerfect ? '🎯 대물 손맛!! ' : ''}${item.icon} ${item.name} (시세 ${item.sellPrice}G)`,
         isPerfect ? '#ffd43b' : '#9ef0ff'
       );
 
       if (isFirst) {
         this.addJournal(`${spot.name} 물가에서 처음으로 [${item.name}]을(를) 낚아 올렸다!`);
-        this.notify(`🎣 새 어종 도감 등록! [${item.name}] 획득 (+${pts} 평온 포인트)`);
+        this.notify(`🎣 새 어종 도감 등록! [${item.name}] 획득 (도감 보너스 +${catchGold}G · +8💎 · 납품가 ${item.sellPrice}G)`);
       } else {
-        this.notify(`🎣 손맛 좋게 [${item.name}]을(를) 낚았습니다!`);
+        this.notify(`🎣 손맛 좋게 [${item.name}]을(를) 낚았습니다! (배낭/의뢰창에서 ${item.sellPrice}G에 납품 가능)`);
       }
       this.cancelFishing();
     }
@@ -2664,20 +3325,21 @@
       this.state.compendium.wildlife[w.id] = (this.state.compendium.wildlife[w.id] || 0) + 1;
       w.observed = true;
 
-      const pts = isFirst ? 15 : 4;
-      this.state.serenityPoints += pts;
+      const goldGain = isFirst ? 110 : 15;
+      this.addGold(goldGain);
+      if (isFirst) this.addGems(8);
       this.state.harmony += isFirst ? 6 : 2;
       this.gainMastery('nature', 20);
       this.gainXp(isFirst ? 28 : 10);
 
       window.NojiAudio.playSfx('discover');
-      this.spawnFloatingText(w.x, w.y - 36, `💚 ${info.name} 교감 (+${pts} 평온)`, '#b8f5b1');
+      this.spawnFloatingText(w.x, w.y - 36, `💚 ${info.name} 교감 (+${goldGain}G)`, '#b8f5b1');
 
       if (isFirst) {
         this.addJournal(`야생의 [${info.name}]와(과) 조용히 눈인사를 나누고 일지에 기록했다.`);
-        this.notify(`🦌 야생동물 도감 새 기록! [${info.name}] (+${pts} 평온, 자연친화도 +6)`);
+        this.notify(`🦌 야생동물 도감 새 기록! [${info.name}] (+${goldGain}G · +8💎 · 자연친화도 +6)`);
       } else {
-        this.notify(`${info.icon} [${info.name}]와(과) 눈인사를 나누었습니다 (+${pts} 평온).`);
+        this.notify(`${info.icon} [${info.name}]와(과) 눈인사를 나누었습니다 (+${goldGain}G).`);
       }
     }
 
@@ -2685,6 +3347,7 @@
       const star = window.NojiData.STARS.find((s) => s.id === starId);
       if (!star) return false;
       const isFirst = !this.state.compendium.stars[starId];
+      this._progressQuests('stargaze', starId, 1);
       this._checkCoupleAndChildMissions('stargaze', starId);
 
       if (!isFirst) {
@@ -2694,15 +3357,16 @@
       this.state.compendium.stars[starId] = 1;
 
       const hasScope = this.getPlacedGearList().some((g) => g.gearId === 'telescope');
-      const pts = Math.round(16 * (hasScope ? 1.5 : 1));
-      this.state.serenityPoints += pts;
+      const goldGain = Math.round(120 * (hasScope ? 1.5 : 1));
+      this.addGold(goldGain);
+      this.addGems(10);
       this.state.harmony += 5;
       this.gainMastery('nature', 18);
       this.gainXp(26);
 
       window.NojiAudio.playSfx('discover');
       this.addJournal(`밤하늘을 올려다보며 [${star.name}]의 별빛을 관측했다.`);
-      this.notify(`🌌 별자리 도감 등록! [${star.name}] 관측 성공 (+${pts} 평온 포인트)`);
+      this.notify(`🌌 별자리 도감 등록! [${star.name}] 관측 성공 (+${goldGain}G · +10💎)`);
       return true;
     }
 
@@ -2714,22 +3378,24 @@
 
       const lntLv = this.getMasteryLevel('lnt');
       const harmonyGain = 4 + lntLv;
-      const pts = 6 + lntLv;
+      const goldGain = 25 + lntLv * 5;
 
       this.state.cleanCount += 1;
       this.state.harmony += harmonyGain;
-      this.state.serenityPoints += pts;
+      this.addGold(goldGain);
       this.gainMastery('lnt', 22);
       this.gainXp(14);
+      this._progressQuests('lnt', 'clean', 1);
       this._checkCoupleAndChildMissions('lnt', 'clean');
 
       window.NojiAudio.playSfx('discover');
-      this.spawnFloatingText(node.x, node.y - 32, `🌱 클린 노지 실천! (친화도 +${harmonyGain})`, '#9ef7a7');
-      this.notify(`🌱 [${node.name}]을(를) 깨끗이 정리했습니다! (자연친화도 +${harmonyGain})`);
+      this.spawnFloatingText(node.x, node.y - 32, `🌱 클린 노지 실천! (친화도 +${harmonyGain} · +${goldGain}G)`, '#9ef7a7');
+      this.notify(`🌱 [${node.name}]을(를) 깨끗이 정리했습니다! (자연친화도 +${harmonyGain} · +${goldGain}G)`);
     }
 
     cleanAllSiteLitter() {
       if (this.cleanNodes.length === 0) {
+        this._progressQuests('lnt', 'clean', 1);
         this._checkCoupleAndChildMissions('lnt', 'clean');
         this.notify('✨ 현재 박지가 티끌 하나 없이 깨끗한 클린 캠핑 상태입니다!');
         return;
@@ -2740,7 +3406,7 @@
     }
 
     // ========================================================================
-    // 실존 장비 구매, 배치 & 동행 이동
+    // 실존 명품 & 일본·글로벌 매니악 개라지 기어 구매, 배치 & 동행 이동
     // ========================================================================
     getGearInfo(gearId) {
       return window.NojiData.GEAR.find((g) => g.id === gearId);
@@ -2750,38 +3416,45 @@
       return this.getPlacedGearList().filter((g) => g.gearId === gearId).length;
     }
 
-    buyGear(gearId) {
+    buyGear(gearId, useGems = false) {
       const g = this.getGearInfo(gearId);
       if (!g) return false;
       const owned = this.state.ownedGear[gearId] || 0;
       if (!g.placeable && owned >= 1) {
-        this.notify('이미 보유 중인 명품 캠핑 도구입니다.');
-        return false;
-      }
-      if (this.state.serenityPoints < g.price) {
-        this.notify(`평온 포인트가 부족합니다. (필요: ${g.price}P / 보유: ${this.state.serenityPoints}P)`);
+        this.notify('이미 보유 중인 하이엔드 캠핑 도구입니다.');
         return false;
       }
 
-      this.state.serenityPoints -= g.price;
+      if (useGems) {
+        if (!g.gemPrice || !this.spendGems(g.gemPrice)) {
+          this.notify(`💎 솔방울 보석이 부족합니다. (필요: ${g.gemPrice}💎 / 보유: ${this.state.gems}💎)`);
+          return false;
+        }
+      } else {
+        if (!this.spendGold(g.price)) {
+          this.notify(`🪙 캠핑 골드가 부족합니다. (필요: ${g.price.toLocaleString()}G / 보유: ${this.state.gold.toLocaleString()}G)`);
+          return false;
+        }
+      }
+
       this.state.ownedGear[gearId] = owned + 1;
       window.NojiAudio.playSfx('discover');
-      this.addJournal(`로망이던 실존 캠핑 기어 [${g.name}]을(를) 장만했다.`);
-      this.notify(`${g.icon} [${g.name}] 해금 완료!`);
+      this.addJournal(`로망이던 캠핑 기어 [${g.name}]을(를) 장만했다.`);
+      this.notify(`${g.icon} [${g.name}] 구매 완료!`);
+      this.save();
       return true;
     }
 
     buyPantryItem(itemId) {
       const item = window.NojiData.ITEMS[itemId];
       if (!item || !item.price) return false;
-      if (this.state.serenityPoints < item.price) {
-        this.notify(`평온 포인트가 부족합니다. (필요: ${item.price}P)`);
+      if (!this.spendGold(item.price)) {
+        this.notify(`🪙 캠핑 골드가 부족합니다. (필요: ${item.price}G / 보유: ${this.state.gold}G)`);
         return false;
       }
-      this.state.serenityPoints -= item.price;
       this.addItem(itemId, 2);
       window.NojiAudio.playSfx('pickup');
-      this.notify(`${item.icon} [${item.name} 2개]를 보충했습니다!`);
+      this.notify(`${item.icon} [${item.name} 2개]를 쿨러에 보충했습니다!`);
       return true;
     }
 
@@ -2888,9 +3561,9 @@
         const curList = this.getPlacedGearList();
         if (curList.length > 0 && this.cleanNodes.length === 0) {
           this.state.harmony += 8;
-          this.state.serenityPoints += 10;
+          this.addGold(60);
           this.gainMastery('lnt', 25);
-          this.notify('🌱 클린 철수(LNT) 보너스! (자연친화도 +8, 평온 +10P)');
+          this.notify('🌱 클린 철수(LNT) 보너스! (자연친화도 +8, +60G)');
         }
         this.state.spotLayouts[this.state.currentSpotId] = [];
       }
@@ -2900,8 +3573,8 @@
 
       if (!this.state.spotLayouts[spotId] || this.state.spotLayouts[spotId].length === 0) {
         const autoLayout = [];
-        const tentId = ['atlas_dome', 'bell_tent', 'tipi_tent', 'alpine_tent'].find((id) => (this.state.ownedGear[id] || 0) > 0);
-        const fireId = ['wood_stove', 'hex_firepit', 'solo_firepit'].find((id) => (this.state.ownedGear[id] || 0) > 0);
+        const tentId = ['atlas_dome', 'bell_tent', 'tipi_tent', 'sabbatical_mg', 'zane_zeku_m', 'zpacks_duplex', 'alpine_tent'].find((id) => (this.state.ownedGear[id] || 0) > 0);
+        const fireId = ['wood_stove', 'sanzoku_mouncol', 'hex_firepit', 'solo_firepit'].find((id) => (this.state.ownedGear[id] || 0) > 0);
         const chairIds = ['helinox_savannah', 'kermit_chair', 'snowpeak_low30', 'coleman_lay', 'low_chair'].filter((id) => (this.state.ownedGear[id] || 0) > 0);
         const tarpId = ['recta_tarp', 'hexa_tarp'].find((id) => (this.state.ownedGear[id] || 0) > 0);
 
@@ -2915,6 +3588,7 @@
         this.state.spotLayouts[spotId] = autoLayout;
       }
 
+      this.interiorState.active = false;
       this.state.player.x = CAMP_CENTER.x - 10;
       this.state.player.y = CAMP_CENTER.y + 62;
       this.state.player.pose = 'stand';
@@ -2927,15 +3601,19 @@
       this.buildSpotWorld(spotId);
       this._checkCoupleAndChildMissions('travel', spotId);
 
+      const vShort = this.getActiveVehicleInfo().name.split('(')[0].trim();
       const famText = this.state.family.hasChild
-        ? '아내 서연, 아이 하늘이와 함께 '
-        : (this.state.family.companionActive ? '한서연 님과 나란히 지프를 타고 ' : '오프로드 지프를 몰고 ');
+        ? `아내 서연, 아이 하늘이와 [${vShort}]에 몸을 싣고 `
+        : (this.state.family.companionActive ? `한서연 님과 나란히 [${vShort}]를 타고 ` : `[${vShort}]를 몰고 `);
 
       if (!this.state.compendium.spotsVisited[spotId]) {
         this.state.compendium.spotsVisited[spotId] = true;
-        this.addJournal(`${famText}새로운 노지 [${target.name}]에 도착해 사이트를 피칭했다.`);
+        this.addGold(250);
+        this.addGems(20);
+        this.addJournal(`${famText}새로운 노지 [${target.name}]에 도착해 사이트를 피칭했다. (첫 개척 보너스 +250G · +20💎)`);
+        this.notify(`🗺️ 새 노지 첫 개척! [${target.name}] 도착 (+250G · +20💎)`);
       } else if (this.state.family.companionActive) {
-        this.notify(`🚙 ${famText}[${target.name}]에 도착했습니다!`);
+        this.notify(`🚐 ${famText}[${target.name}]에 도착했습니다!`);
       }
 
       window.NojiAudio.playSfx('discover');
@@ -2981,19 +3659,20 @@
     }
 
     _calculateSiteComfort() {
-      let sum = 0;
+      let sum = this.getActiveVehicleInfo()?.comfortBonus || 10;
       if (this.state.ownedGear.jeep_awning) sum += 18;
       if (this.state.ownedGear.jeep_rooftop) sum += 26;
       if (this.state.family.hasDog) sum += 12;
+      sum += Object.keys(this.state.interiorModules || {}).length * 8;
       this.getPlacedGearList().forEach((g) => {
         const info = this.getGearInfo(g.gearId);
         if (info && info.comfortBonus) sum += info.comfortBonus;
       });
-      return Math.min(95, sum);
+      return Math.min(100, sum);
     }
 
     // ========================================================================
-    // v4 신규 컨텐츠: 절경 전망대 · 보물/RTX5090/금반지 · 심야 UFO · 유기견 · 산신령 · 라디오 · 통기타
+    // 절경 전망대 · 보물/RTX5090/금반지 · 심야 UFO · 유기견 · 산신령 · 라디오 · 통기타
     // ========================================================================
     openScenicVista() {
       this.vistaState.active = true;
@@ -3005,11 +3684,12 @@
       const vistaKey = `${spot.id}_${timeBand}`;
       if (!this.state.vistasSeen[vistaKey]) {
         this.state.vistasSeen[vistaKey] = true;
-        this.state.serenityPoints += 30;
+        this.addGold(180);
+        this.addGems(10);
         this.state.stats.serenity = 100;
         this.gainXp(25);
         window.NojiAudio.playSfx('discover');
-        this.addJournal(`[${spot.name}]의 숨겨진 명소 '${this.viewpoint?.title}'에 올라 압도적인 절경을 감상했다! (+30P)`);
+        this.addJournal(`[${spot.name}]의 숨겨진 명소 '${this.viewpoint?.title}'에 올라 압도적인 절경을 감상했다! (+180G · +10💎)`);
       }
       if (this.onOpenVista) this.onOpenVista();
     }
@@ -3038,14 +3718,19 @@
         withDog: Boolean(this.state.family.hasDog)
       };
 
+      const isFirstSpotPhoto = !(this.state.photoAlbum || []).some((p) => p.spotId === spot.id);
       this.state.photoAlbum.unshift(photo);
       if (this.state.photoAlbum.length > 24) this.state.photoAlbum.pop();
 
-      this.state.serenityPoints += 12;
+      this._progressQuests('photo', spot.id, 1);
+      if (isFirstSpotPhoto) {
+        this.addGold(120);
+      }
+
       if (this.isSeoyeonPresent() && !this.state.family.married) {
-        this.gainAffection(10, '절경 전망대에서 서연님과 35mm 필름 기념사진을 남겼습니다');
+        this.gainAffection(5, '절경 전망대에서 서연님과 35mm 필름 기념사진을 남겼습니다');
       } else {
-        this.notify(`📸 찰칵! [${vp.title}] 필름 사진이 사진첩에 저장되었습니다! (+12 평온 P)`);
+        this.notify(`📸 찰칵! [${vp.title}] 필름 사진이 사진첩에 저장되었습니다!${isFirstSpotPhoto ? ' (명소 첫 촬영 +120G)' : ''}`);
       }
       this.save();
       return photo;
@@ -3132,12 +3817,13 @@
 
       if (tData.id === 'rtx_5090') {
         if (choice === 'honest') {
-          s.serenityPoints += 120;
+          this.addGold(1200);
+          this.addGems(35);
           s.harmony += 18;
           this.addItem('pork_belly', 2);
-          if (!s.family.married) this.gainAffection(22, '비상금 RTX 5090을 주인에게 돌려준 미담에 서연님이 감탄합니다');
+          if (!s.family.married) this.gainAffection(8, '비상금 RTX 5090을 주인에게 돌려준 미담에 서연님이 감탄합니다');
           this.addJournal('수풀에 숨겨져 있던 미개봉 RTX 5090을 주인 유부남 캠퍼에게 무사히 돌려주었다! 눈물의 사례금을 받았다.');
-          resultMsg = '😭 유부남 캠퍼가 눈물을 흘리며 사례금 [+120P]와 [두툼한 통삼겹 2팩]을 안겨주었습니다!!';
+          resultMsg = '😭 유부남 캠퍼가 눈물을 흘리며 사례금 [+1,200G · +35💎]와 [통삼겹 2팩]을 안겨주었습니다!!';
         } else {
           s.ownedGear.rtx5090_rig = (s.ownedGear.rtx5090_rig || 0) + 1;
           const rx = CAMP_CENTER.x - 125;
@@ -3145,36 +3831,39 @@
           if (this.canPlaceGearAt('rtx5090_rig', rx, ry)) {
             this.getPlacedGearList().push({ uid: 'rtx_' + Date.now(), gearId: 'rtx5090_rig', x: rx, y: ry, rot: 0 });
           }
-          this.addJournal('산속에서 발굴한 GeForce RTX 5090을 내 박지 파워뱅크에 직결했다! 텐트 안이 후끈후끈하고 포인트가 채굴된다.');
-          resultMsg = '🖥️ [RTX 5090 난방·채굴 리그]가 내 박지에 설치되었습니다! (풀로드 발열 난방 + 주기적 자동 포인트 채굴!)';
+          this.addJournal('산속에서 발굴한 GeForce RTX 5090을 내 박지 파워뱅크에 직결했다! 텐트 안이 후끈후끈하고 골드가 채굴된다.');
+          resultMsg = '🖥️ [RTX 5090 난방·연산 리그]가 내 박지에 설치되었습니다! (풀로드 발열 난방 + 주기적 자동 골드 연산!)';
         }
       } else if (tData.id === 'lost_wallet') {
         if (choice === 'honest') {
-          s.serenityPoints += 95;
+          this.addGold(850);
+          this.addGems(25);
           s.harmony += 20;
           s.stats.serenity = 100;
-          if (!s.family.married) this.gainAffection(18, '돈지갑을 정직하게 신고한 모습에 서연님이 반했습니다');
+          if (!s.family.married) this.gainAffection(7, '돈지갑을 정직하게 신고한 모습에 서연님이 반했습니다');
           this.addJournal('노지에서 주운 두툼한 오만원권 돈지갑을 파출소에 신고해 주인에게 돌려드리고 감사 사례금을 받았다.');
-          resultMsg = '🚔 지갑 주인분이 거듭 감사 인사를 전하며 사례금 [+95P]를 보내왔습니다! 마음이 한결 맑아집니다.';
+          resultMsg = '🚔 지갑 주인분이 거듭 감사 인사를 전하며 사례금 [+850G · +25💎]를 보내왔습니다!';
         } else {
-          s.serenityPoints += 70;
-          s.stats.serenity = clamp(s.stats.serenity - 12, 20, 100);
-          this.addJournal('두툼한 지갑을 슬쩍 비상금으로 챙겼다... 모닥불을 볼 때마다 양심이 살짝 콕콕 찔린다.');
-          resultMsg = '🤫 비상금 [+70P]를 챙겼습니다! (단, 양심이 살짝 찔려 평온도가 조금 내려갔습니다...)';
+          this.addGold(1100);
+          s.harmony = Math.max(0, s.harmony - 5);
+          s.stats.serenity = clamp(s.stats.serenity - 18, 20, 100);
+          this.addJournal('두툼한 지갑을 슬쩍 비상금으로 챙겼다... 모닥불을 볼 때마다 양심이 콕콕 찔린다.');
+          resultMsg = '🤫 비상금 [+1,100G]를 챙겼습니다! (단, 양심의 가책으로 평온도 -18 & 자연친화도 -5)';
         }
       } else if (tData.id === 'gold_ring') {
         if (choice === 'honest') {
-          s.serenityPoints += 110;
+          this.addGold(950);
+          this.addGems(30);
           s.harmony += 25;
-          this.addItem('coffee_bean', 3);
-          if (!s.family.married) this.gainAffection(25, '어르신 부부의 결혼반지를 찾아드린 따뜻한 마음에 서연님이 깊이 감동했습니다');
+          this.addItem('coffee_bean', 2);
+          if (!s.family.married) this.gainAffection(9, '어르신 부부의 결혼반지를 찾아드린 따뜻한 마음에 서연님이 감동했습니다');
           this.addJournal('흙 속에서 찾은 24K 순금 결혼반지를 노부부에게 돌려드렸다. 평생 잊지 못할 따뜻한 인연이 되었다.');
-          resultMsg = '💍 어르신 부부가 손을 꼭 잡고 고마워하시며 사례금 [+110P]와 [게이샤 원두 3봉]을 주셨습니다!';
+          resultMsg = '💍 어르신 부부가 손을 꼭 잡고 고마워하시며 사례금 [+950G · +30💎]와 [게이샤 원두 2봉]을 주셨습니다!';
         } else {
-          s.serenityPoints += 78;
+          this.addGold(900);
           s.stats.serenity = clamp(s.stats.serenity - 10, 20, 100);
-          this.addJournal('노지에서 주운 24K 순금 반지를 금은방 시세로 바꿨다.');
-          resultMsg = '💰 순금 반지를 환전해 [+78P]를 얻었습니다!';
+          this.addJournal('노지에서 주운 24K 순금 반지를 금괴 세공 재료 및 시세로 확보했다.');
+          resultMsg = '💰 순금 반지를 확보해 [+900G] 및 프러포즈 반지함 세공 재료를 마련했습니다!';
         }
       } else if (tData.id === 'wild_ginseng') {
         s.stats.warmth = 100;
@@ -3182,24 +3871,26 @@
         s.stats.serenity = 100;
         s.player.hp = 100;
         if (choice === 'honest') {
-          s.serenityPoints += 85;
-          if (!s.family.married) this.gainAffection(15, '귀한 백 년 천종산삼 차를 서연님과 함께 나누었습니다');
-          resultMsg = '🍵 백 년 묵은 천종산삼 기운으로 모든 컨디션이 100% 회복되고 [+85P]를 얻었습니다!!';
+          this.addGold(500);
+          if (!s.family.married) this.gainAffection(8, '귀한 백 년 천종산삼 차를 서연님과 함께 나누었습니다');
+          resultMsg = '🍵 백 년 묵은 천종산삼 기운으로 모든 컨디션이 100% 회복되고 [+500G]를 얻었습니다!!';
         } else {
-          s.serenityPoints += 95;
-          s.harmony += 25;
-          resultMsg = '🌿 심봤다!! 약초 도감 등록과 함께 [+95P · 자연친화도 +25]를 획득했습니다!';
+          this.addGold(1350);
+          this.addGems(20);
+          s.harmony += 15;
+          resultMsg = '🌿 약재상 경매 출품 대성공!! [+1,350G · +20💎]를 획득했습니다!';
         }
         this.addJournal('깊은 숲 이끼 바위 밑에서 백 년 묵은 천종산삼을 캐는 행운을 누렸다!');
       } else if (tData.id === 'star_meteorite') {
         if (choice === 'honest') {
-          s.serenityPoints += 75;
+          this.addGold(450);
           this.spawnUFOEvent();
-          resultMsg = '🛸 운석 파동 신호에 응답해 숲 너머 공터에 [미확인 UFO와 외계인 캠퍼]가 착륙했습니다!!';
+          resultMsg = '🛸 운석 파동 신호에 응답해 숲 너머 공터에 [미확인 UFO와 외계인 캠퍼]가 착륙했습니다!! (+450G)';
         } else {
-          s.serenityPoints += 95;
+          this.addGold(1250);
+          this.addGems(25);
           this.gainMastery('nature', 45);
-          resultMsg = '☄️ 영롱한 별똥별 운석 표본을 소장해 [+95P]와 자연 숙련도를 얻었습니다!';
+          resultMsg = '☄️ 천문 박물관에 희귀 운석 표본을 출품해 [+1,250G · +25💎]를 얻었습니다!';
         }
         this.addJournal('푸른 오로라 빛을 머금은 별똥별 운석 조각을 발견했다.');
       }
@@ -3257,7 +3948,8 @@
 
       s.ownedGear.alien_lantern = (s.ownedGear.alien_lantern || 0) + 1;
       s.ownedSkins.galactic_ufo = true;
-      s.serenityPoints += 85;
+      this.addGold(500);
+      this.addGems(40);
       s.player.flashlightBattery = 100;
 
       const lx = CAMP_CENTER.x + 92;
@@ -3274,7 +3966,7 @@
       setTimeout(() => window.NojiAudio.playSfx('discover'), 250);
       this.spawnFloatingText(ux, uy - 64, '👽 "삐리리! 지구의 라면과 마시멜로는 최고다!!"', '#38d9a9');
       this.addJournal('한밤중 불시착한 외계인 백패커에게 따뜻한 모닥불과 음식을 나눠주고 [반중력 플라즈마 랜턴]과 [UFO 홀로그램 텐트 스킨]을 선물 받았다!!');
-      const msg = '🛸 감동한 외계인이 [반중력 플라즈마 오브 랜턴] + [제타 성운 UFO 텐트 스킨] + [+85P]를 선물하고 별빛 속으로 귀환했습니다!!';
+      const msg = '🛸 감동한 외계인이 [반중력 플라즈마 오브 랜턴] + [제타 성운 홀로그램 스킨] + [+500G · +40💎]를 선물하고 귀환했습니다!!';
       this.notify(msg);
       this.save();
       return msg;
@@ -3298,7 +3990,8 @@
       this.strayDogEvent = null;
       this.state.family.hasDog = true;
       this._syncFamilyEntities();
-      this.state.serenityPoints += 35;
+      this.addGold(200);
+      this.addGems(15);
       this.state.harmony += 15;
       window.NojiAudio.playSfx('dogBark');
       setTimeout(() => window.NojiAudio.playSfx('discover'), 200);
@@ -3339,17 +4032,18 @@
       this.spiritEvent = null;
       if (choice === 'honest') {
         this.state.ownedGear.golden_axe = 1;
-        this.state.serenityPoints += 85;
+        this.addGold(600);
+        this.addGems(30);
         this.state.harmony += 20;
         window.NojiAudio.playSfx('spiritChime');
-        this.addJournal('새벽 물안개 속 산신령에게 정직하게 대답하여 전설의 [황금 그란포스 명장 도끼]를 하사받았다!');
-        const msg = '✨ "허허허, 참으로 정직한 노지 캠퍼로구나!!" 산신령님이 [황금 그란포스 명장 도끼]와 [+85P]를 하사하셨습니다! (원목 3배 · 멧돼지 일격 퇴치!)';
+        this.addJournal('새벽 물안개 속 산신령에게 정직하게 대답하여 전설의 [황금 다마스커스 명장 도끼]를 하사받았다!');
+        const msg = '✨ "허허허, 참으로 정직한 노지 캠퍼로구나!!" 산신령님이 [황금 다마스커스 명장 도끼]와 [+600G · +30💎]를 하사하셨습니다! (원목 3배 · 멧돼지 일격 퇴치!)';
         this.notify(msg);
         this.save();
         return msg;
       }
       this.state.stats.serenity = clamp(this.state.stats.serenity - 8, 20, 100);
-      const msg = '🌩️ "네 이놈!! 욕심이 과하구나, 줍줍 대신 자연을 아끼거라!!" 산신령님이 안개와 함께 사라지셨습니다...';
+      const msg = '🌩️ "네 이놈!! 욕심이 과하구나, 자연을 겸손히 아끼거라!!" 산신령님이 안개와 함께 사라지셨습니다...';
       this.notify(msg);
       return msg;
     }
@@ -3362,15 +4056,15 @@
       this.spawnFloatingText(p.x, p.y - 88, '🎸 ♪ ♫ 감성 통기타 선율~', '#ffe066');
 
       if (this.timers.guitarCooldown <= 0) {
-        this.timers.guitarCooldown = 9;
+        this.timers.guitarCooldown = 14;
         this.state.stats.serenity = clamp(this.state.stats.serenity + 16, 0, 100);
         this.state.stats.warmth = clamp(this.state.stats.warmth + 8, 0, 100);
-        this.state.serenityPoints += 10;
-        this.gainXp(12);
+        this.gainXp(10);
+        this._progressQuests('guitar', 'martin_guitar', 1);
         if (this.isSeoyeonPresent() && !this.state.family.married) {
-          this.gainAffection(7, '모닥불 앞 감미로운 기타 연주에 서연님이 눈을 감고 귀 기울입니다');
+          this.gainAffection(3, '모닥불 앞 감미로운 기타 연주에 서연님이 눈을 감고 귀 기울입니다');
         } else {
-          this.notify('🎸 모닥불 타닥임 위로 어쿠스틱 통기타 선율이 포근하게 퍼집니다 (+10 평온 P)');
+          this.notify('🎸 모닥불 타닥임 위로 어쿠스틱 통기타 선율이 포근하게 퍼집니다.');
         }
         if (this.isNightTime() && this.wildlifeEntities.length < 6) {
           this.wildlifeEntities.push({
@@ -3483,9 +4177,12 @@
       while (this.state.xp >= this.getXpNeeded()) {
         this.state.xp -= this.getXpNeeded();
         this.state.level += 1;
-        this.state.serenityPoints += 20;
+        const lvGold = 250 + this.state.level * 30;
+        const lvGems = this.state.royalPassActive ? 40 : 20;
+        this.addGold(lvGold);
+        this.addGems(lvGems);
         window.NojiAudio.playSfx('discover');
-        this.notify(`🎉 캠퍼 레벨 ${this.state.level} 달성! 보상으로 평온 포인트 +20P를 받았습니다!`);
+        this.notify(`🎉 캠퍼 레벨 Lv.${this.state.level} 달성! 레벨업 보상으로 [+${lvGold}G · +${lvGems}💎]를 받았습니다!`);
       }
     }
 

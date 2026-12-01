@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#171731" />
-  <title>솔바람 노지 — 2.5D 리얼 노지캠핑 &amp; 라이프 시뮬레이션</title>
+  <meta name="theme-color" content="#121417" />
+  <title>솔바람 노지 — 2.5D 아이소메트릭 리얼 노지캠핑 &amp; 오버랜딩 시뮬레이션</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -62,6 +62,39 @@
     </div>
   </div>
 
+  <!-- 엔드컨텐츠 #3: 오프로드 캠퍼밴 / 유니모그 실내 원목 차박 인테리어 컷어웨이 오버레이! -->
+  <div id="camper-interior-overlay" class="hidden">
+    <div class="icu-card interior-card">
+      <div id="interior-badge" class="interior-header-badge">🚛 오프로드 모터홈 · 실내 원목 차박 라운지</div>
+      <div class="icu-canvas-frame interior-frame">
+        <canvas id="interior-canvas" width="520" height="290"></canvas>
+      </div>
+      <h2 id="interior-title">메르세데스-벤츠 유니모그 U5023 익스페디션 캐빈</h2>
+      <p id="interior-desc" class="wedding-desc">차창을 때리는 빗소리와 화목난로 온기 속에서 진정한 오프그리드 럭셔리 차박을 만끽하세요.</p>
+      <div class="interior-btn-grid">
+        <button id="btn-interior-espresso" class="btn-small btn-warm">☕ 에스프레소 추출</button>
+        <button id="btn-interior-sleep" class="btn-small btn-warm">🛏️ 침상 숙면 (아침 맞이)</button>
+        <button id="btn-interior-customize" class="btn-small">🛠️ 실내 모듈 시공</button>
+        <button id="btn-interior-exit" class="btn-small btn-danger">🚪 밖으로 나가기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 스타듀밸리식 5막 드라마틱 연애 하트 이벤트 시네마틱 오버레이! -->
+  <div id="heart-event-overlay" class="hidden">
+    <div class="icu-card heart-event-card">
+      <div id="heart-event-badge" class="wedding-header-badge">🌧️ 인연 드라마 에피소드</div>
+      <div class="icu-canvas-frame wedding-frame">
+        <canvas id="heart-event-canvas" width="480" height="250"></canvas>
+      </div>
+      <h2 id="heart-event-title">제1막: 빗속에서 꺼져버린 스토브</h2>
+      <p id="heart-event-story" class="wedding-desc"></p>
+      <blockquote id="heart-event-quote" class="heart-quote"></blockquote>
+      <div id="heart-event-reward" class="heart-reward-pill"></div>
+      <button id="btn-heart-event-close" class="btn-primary-large">💛 소중한 추억 가슴에 새기기</button>
+    </div>
+  </div>
+
   <!-- 절경 전망대(Scenic Viewpoint) 풀스크린 와이드 파노라마 & 35mm 필름 카메라 오버레이 -->
   <div id="vista-overlay" class="hidden">
     <div class="icu-card vista-card">
@@ -105,9 +138,10 @@
       </div>
       <div class="currency-pills">
         <span id="hud-level" class="pill" title="캠퍼 레벨">Lv.1</span>
-        <span class="pill" title="평온 포인트">✨ <span id="hud-points">45 P</span></span>
+        <button id="hud-gold-pill" class="pill pill-btn" data-modal="quests" title="캠퍼 의뢰 게시판 및 물고기·요리 납품">🪙 <span id="hud-gold">480 G</span></button>
+        <button id="hud-gem-pill" class="pill pill-btn pill-gem" data-modal="store" title="개라지 브랜드 추첨 및 프리미엄 스토어">💎 <span id="hud-gems">150</span> +</button>
         <span class="pill" title="자연 친화도">🌱 <span id="hud-harmony">5</span></span>
-        <button id="hud-family-pill" class="pill pill-btn" data-modal="heroine" title="한서연 호감도 및 가족 캠핑 미션">💛 서연 0%</button>
+        <button id="hud-family-pill" class="pill pill-btn" data-modal="heroine" title="한서연 5막 연애 서사 및 가족 미션">💛 서연 0%</button>
         <span id="hud-flow-badge" class="pill flow">✨ 충만한 야영</span>
       </div>
     </div>
@@ -185,14 +219,15 @@
   <nav id="bottom-dock">
     <button id="btn-interact">🌿 주변 살피기 [Space]</button>
     <div class="dock-bar">
-      <button class="dock-btn" data-modal="bag">🎒 배낭·장작 [1]</button>
-      <button class="dock-btn" data-modal="cook">🍳 요리·커피 [2]</button>
-      <button class="dock-btn" data-modal="gear">⛺ 기어·스킨 [3]</button>
-      <button class="dock-btn" data-modal="map">🗺️ 전국 노지 [4]</button>
-      <button class="dock-btn" data-modal="stars">🌌 별자리 [5]</button>
-      <button class="dock-btn" data-modal="compendium">📖 일지·사진 [6]</button>
-      <button class="dock-btn dock-btn-heart" data-modal="heroine">💕 인연·가족 [7]</button>
-      <button class="dock-btn" data-modal="radio">📻 라디오·탐지 [8]</button>
+      <button class="dock-btn" data-modal="bag">🎒 배낭 [1]</button>
+      <button class="dock-btn" data-modal="cook">🍳 요리·납품 [2]</button>
+      <button class="dock-btn" data-modal="gear">⛺ 기어·차고 [3]</button>
+      <button class="dock-btn dock-btn-quest" data-modal="quests">📋 의뢰·정산 [4]</button>
+      <button class="dock-btn dock-btn-store" data-modal="store">🎲 추첨·스토어 [5]</button>
+      <button class="dock-btn" data-modal="map">🗺️ 전국 노지 [6]</button>
+      <button class="dock-btn dock-btn-heart" data-modal="heroine">💕 서연·가족 [7]</button>
+      <button class="dock-btn" data-modal="compendium">📖 일지·사진 [8]</button>
+      <button class="dock-btn" data-modal="radio">📻 라디오·별 [9]</button>
     </div>
   </nav>
 

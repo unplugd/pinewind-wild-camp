@@ -71,6 +71,25 @@
         return;
       }
 
+      if (world.heartEventState && world.heartEventState.active) {
+        if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
+          e.preventDefault();
+          ui.closeHeartEventScene();
+          ui.openModal('heroine');
+          ui.updateHUD();
+        }
+        return;
+      }
+
+      if (world.interiorState && world.interiorState.active && !ui.activeModal) {
+        if (!e.repeat && (e.code === 'Escape' || e.code === 'Space')) {
+          e.preventDefault();
+          ui.closeInteriorScene();
+          ui.updateHUD();
+        }
+        return;
+      }
+
       if (world.vistaState && world.vistaState.active) {
         if (!e.repeat && (e.code === 'Escape' || e.code === 'Space')) {
           e.preventDefault();
@@ -136,11 +155,13 @@
         Digit1: 'bag',
         Digit2: 'cook',
         Digit3: 'gear',
-        Digit4: 'map',
-        Digit5: 'stars',
-        Digit6: 'compendium',
+        Digit4: 'quests',
+        Digit5: 'store',
+        Digit6: 'map',
         Digit7: 'heroine',
-        Digit8: 'radio'
+        Digit8: 'compendium',
+        Digit9: 'radio',
+        Digit0: 'stars'
       };
       if (modalHotkeys[e.code]) {
         audio.init();
@@ -188,7 +209,7 @@
       // 모바일 터치는 아래 touchstart 반반(좌: 다이나믹 조이스틱 / 우: 액션) 로직에서 처리
       if (e.pointerType === 'touch') return;
       if (e.button === 2) return;
-      if (world.icuState.active || world.weddingState.active || world.vistaState?.active) return;
+      if (world.icuState.active || world.weddingState.active || world.vistaState?.active || world.interiorState?.active || world.heartEventState?.active) return;
       audio.init();
 
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
@@ -377,7 +398,7 @@
     canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
       if (window.NojiTitleScene && window.NojiTitleScene.active) return;
-      if (world.icuState.active || world.weddingState.active || world.vistaState?.active || ui.activeModal) return;
+      if (world.icuState.active || world.weddingState.active || world.vistaState?.active || world.interiorState?.active || world.heartEventState?.active || ui.activeModal) return;
       audio.init();
 
       // 장비 피칭/배치 모드일 때는 터치한 지점에 바로 장비 설치
@@ -568,7 +589,7 @@
         return;
       }
 
-      if ((tgt.closest('#intro-overlay') || tgt.closest('#icu-overlay') || tgt.closest('#wedding-overlay') || tgt.closest('#vista-overlay')) && !tgt.closest('button')) {
+      if ((tgt.closest('#intro-overlay') || tgt.closest('#icu-overlay') || tgt.closest('#wedding-overlay') || tgt.closest('#vista-overlay') || tgt.closest('#camper-interior-overlay') || tgt.closest('#heart-event-overlay')) && !tgt.closest('button')) {
         e.preventDefault();
       }
     }, { passive: false });

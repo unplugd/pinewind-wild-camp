@@ -1,5 +1,6 @@
 // ============================================================================
-// 솔바람 노지 (Pinewind Wild Camp) - UI, Tent Skins, Romance/Wedding & Family
+// 솔바람 노지 (Pinewind Wild Camp) - Commercial Mobile UI, Quests, Gacha,
+// Unimog Campervan Interior & 5-Chapter Dramatic Romance Controller
 // ============================================================================
 (function () {
   'use strict';
@@ -16,15 +17,18 @@
     constructor() {
       this.activeModal = null;
       this.compendiumTab = 'journal';
-      this.gearTab = 'place'; // place | shop | skins
+      this.gearTab = 'place'; // place | shop | skins | vehicles
       this.toastTimer = null;
       this.starAnimFrame = null;
       this.icuAnimFrame = null;
       this.weddingAnimFrame = null;
       this.vistaAnimFrame = null;
+      this.interiorAnimFrame = null;
+      this.heartAnimFrame = null;
       this.shootingStars = [];
       this.lastNpcReply = '';
       this.lastHeroineReply = '';
+      this.lastGachaResults = null;
       this.lastRadioBroadcast = '다이얼 버튼을 눌러 주파수를 맞추면 실시간 방송이 수신됩니다.';
     }
 
@@ -42,6 +46,8 @@
       world.onICU = (cause) => this.openICUScene(cause);
       world.onWedding = () => this.openWeddingScene();
       world.onOpenVista = () => this.openVistaScene();
+      world.onOpenInterior = () => this.openInteriorScene();
+      world.onHeartEvent = (chData) => this.openHeartEventScene(chData);
       world.onOpenTreasure = () => this.openModal('treasure');
       world.onOpenUFO = () => this.openModal('ufo');
       world.onOpenSpirit = () => this.openModal('spirit');
@@ -110,6 +116,39 @@
         this.audio.init();
         this.closeWeddingScene();
         this.openModal('heroine');
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-heart-event-close')?.addEventListener('click', () => {
+        this.audio.init();
+        this.closeHeartEventScene();
+        this.openModal('heroine');
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-interior-espresso')?.addEventListener('click', () => {
+        this.audio.init();
+        this.world.interiorBrewEspresso();
+        this._refreshInteriorTexts();
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-interior-sleep')?.addEventListener('click', () => {
+        this.audio.init();
+        this.world.sleepUntilMorning();
+        this._refreshInteriorTexts();
+        this.updateHUD();
+      });
+
+      document.getElementById('btn-interior-customize')?.addEventListener('click', () => {
+        this.audio.init();
+        this.gearTab = 'vehicles';
+        this.openModal('gear');
+      });
+
+      document.getElementById('btn-interior-exit')?.addEventListener('click', () => {
+        this.audio.init();
+        this.closeInteriorScene();
         this.updateHUD();
       });
 
@@ -350,7 +389,97 @@
     }
 
     // ========================================================================
-    // 상단 HUD & 컨텍스트 업데이트
+    // 시네마틱 4: 엔드컨텐츠 #3 — 오프로드 캠퍼밴 / 유니모그 실내 원목 차박 컷어웨이 뷰!
+    // ========================================================================
+    _refreshInteriorTexts() {
+      const veh = this.world.getActiveVehicleInfo();
+      const mods = this.world.state.interiorModules || {};
+      const modCount = Object.keys(mods).length;
+      const badgeEl = document.getElementById('interior-badge');
+      const titleEl = document.getElementById('interior-title');
+      const descEl = document.getElementById('interior-desc');
+
+      if (badgeEl) {
+        badgeEl.textContent = `${veh.icon} ${veh.brand} · 실내 원목 차박 캐빈 (커스텀 모듈 ${modCount}/6 시공)`;
+      }
+      if (titleEl) titleEl.textContent = veh.name;
+      if (descEl) {
+        const wInfo = window.NojiData.WEATHER_INFO[this.world.state.weather] || window.NojiData.WEATHER_INFO.clear;
+        descEl.textContent = `창밖 실시간 기상 [${wInfo.name} · ${this.world.formatTime()}] — 차창 밖 풍경을 바라보며 에스프레소 추출, 원목 침상 숙면, 실내 커스텀을 즐길 수 있습니다.`;
+      }
+    }
+
+    openInteriorScene() {
+      this.closeModal();
+      const overlay = document.getElementById('camper-interior-overlay');
+      const canvas = document.getElementById('interior-canvas');
+      if (!overlay || !canvas) return;
+
+      overlay.classList.remove('hidden');
+      this._refreshInteriorTexts();
+
+      if (this.interiorAnimFrame) cancelAnimationFrame(this.interiorAnimFrame);
+      const start = performance.now();
+      const renderLoop = (now) => {
+        if (!this.world.interiorState.active) return;
+        const elapsed = (now - start) / 1000;
+        if (window.NojiSprites) window.NojiSprites.drawCamperInterior(canvas, this.world, elapsed);
+        this.interiorAnimFrame = requestAnimationFrame(renderLoop);
+      };
+      this.interiorAnimFrame = requestAnimationFrame(renderLoop);
+    }
+
+    closeInteriorScene() {
+      this.world.exitCamperInterior();
+      if (this.interiorAnimFrame) {
+        cancelAnimationFrame(this.interiorAnimFrame);
+        this.interiorAnimFrame = null;
+      }
+      document.getElementById('camper-interior-overlay')?.classList.add('hidden');
+    }
+
+    // ========================================================================
+    // 시네마틱 5: 스타듀밸리식 5막 드라마틱 연애 하트 이벤트 컷신 오버레이!
+    // ========================================================================
+    openHeartEventScene(chData) {
+      this.closeModal();
+      const overlay = document.getElementById('heart-event-overlay');
+      const canvas = document.getElementById('heart-event-canvas');
+      if (!overlay || !canvas || !chData) return;
+
+      overlay.classList.remove('hidden');
+      const setTxt = (id, t) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = t;
+      };
+      setTxt('heart-event-badge', chData.badge || `제${chData.chapter}막 드라마 이벤트`);
+      setTxt('heart-event-title', chData.title);
+      setTxt('heart-event-story', chData.story);
+      setTxt('heart-event-quote', chData.seoyeonQuote);
+      setTxt('heart-event-reward', `🎁 에피소드 보상: ${chData.rewardDesc}`);
+
+      if (this.heartAnimFrame) cancelAnimationFrame(this.heartAnimFrame);
+      const start = performance.now();
+      const renderLoop = (now) => {
+        if (!this.world.heartEventState.active) return;
+        const elapsed = (now - start) / 1000;
+        if (window.NojiSprites) window.NojiSprites.drawHeartEventScene(canvas, chData.chapter, elapsed);
+        this.heartAnimFrame = requestAnimationFrame(renderLoop);
+      };
+      this.heartAnimFrame = requestAnimationFrame(renderLoop);
+    }
+
+    closeHeartEventScene() {
+      this.world.closeHeartEvent();
+      if (this.heartAnimFrame) {
+        cancelAnimationFrame(this.heartAnimFrame);
+        this.heartAnimFrame = null;
+      }
+      document.getElementById('heart-event-overlay')?.classList.add('hidden');
+    }
+
+    // ========================================================================
+    // 상단 HUD & 컨텍스트 업데이트 (듀얼 재화 🪙골드 · 💎보석 반영)
     // ========================================================================
     updateHUD() {
       const s = this.world.state;
@@ -377,20 +506,24 @@
       setTxt('btn-time-speed', speedTxt);
 
       setTxt('hud-level', `Lv.${s.level}`);
-      setTxt('hud-points', `${s.serenityPoints} P`);
+      setTxt('hud-gold', `${(s.gold || 0).toLocaleString()} G`);
+      setTxt('hud-gems', `${(s.gems || 0).toLocaleString()}`);
       setTxt('hud-harmony', `${s.harmony}`);
 
-      // 서연 인연 & 가족 미션 상단 배지
+      // 서연 5막 드라마 서사 & 가족 미션 상단 배지
       const famBadge = document.getElementById('hud-family-pill');
       if (famBadge) {
+        const chStatus = this.world.getNextHeartChapterStatus();
         if (fam.hasChild) {
           famBadge.textContent = fam.childGraduated
             ? '👨‍👩‍👧 명예 노지 가족'
             : `👨‍👩‍👧 하늘이 자연학교 ${fam.childStep}/5`;
         } else if (fam.married) {
-          famBadge.textContent = '💍 신혼 캠핑 중';
+          famBadge.textContent = '💍 제5막 부부 캠퍼';
+        } else if (chStatus && chStatus.ready) {
+          famBadge.textContent = `🎬 서연 제${chStatus.chapter.chapter}막 개방!`;
         } else {
-          famBadge.textContent = `💛 서연 ${Math.round(fam.affection || 0)}%`;
+          famBadge.textContent = `💛 서연 제${fam.storyChapter || 0}막 (${Math.round(fam.affection || 0)}%)`;
         }
       }
 
@@ -422,17 +555,18 @@
       const threatBanner = document.getElementById('threat-banner');
       const threatText = document.getElementById('threat-banner-text');
       const threatBtn = document.getElementById('btn-threat-action');
+      const vehShort = this.world.getActiveVehicleInfo().name.split('(')[0].trim();
       if (threatBanner && threatText && threatBtn) {
         const th = this.world.threat;
         if (th && th.active) {
           threatBanner.classList.remove('hidden');
           threatBanner.classList.toggle('bear-alert', th.type === 'bear');
           if (p.inJeep) {
-            threatText.textContent = `🔒 지프 안에 안전히 대피 중! 밖의 ${th.type === 'bear' ? '반달가슴곰' : '멧돼지'}이 곧 물러갑니다...`;
+            threatText.textContent = `🔒 [${vehShort}] 안에 안전히 대피 중! 밖의 ${th.type === 'bear' ? '반달가슴곰' : '멧돼지'}이 곧 물러갑니다...`;
             threatBtn.classList.add('hidden');
           } else if (th.type === 'bear') {
-            threatText.textContent = `🐻 [비상!! 반달가슴곰 출현!] 도끼 불가! 무조건 내 지프(🚙)로 달려가 탑승하세요!! (체력 ${Math.round(p.hp)}%)`;
-            threatBtn.textContent = '🚙 지프로 즉시 질주!';
+            threatText.textContent = `🐻 [비상!! 반달가슴곰 출현!] 도끼 불가! 무조건 내 차량(${vehShort})으로 달려가 탑승하세요!! (체력 ${Math.round(p.hp)}%)`;
+            threatBtn.textContent = '🚐 차량으로 즉시 질주!';
             threatBtn.classList.remove('hidden');
           } else {
             threatText.textContent = `🐗 [야간 멧돼지 습격!] 도끼로 공격하거나 도망치세요! (멧돼지 HP ${th.hp}/${th.maxHp} · 내 체력 ${Math.round(p.hp)}%)`;
@@ -452,16 +586,18 @@
       if (!btn) return;
       const w = this.world;
       const p = w.state.player;
+      const veh = w.getActiveVehicleInfo();
+      const vehShort = veh.name.split('(')[0].trim();
       const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
       let label = '🌿 주변 살피기 [Space]';
 
       if (p.inJeep) {
-        label = '🚙 지프에서 내리기 [Space]';
+        label = `${veh.icon} ${vehShort}에서 내리기 [Space]`;
       } else if (w.threat && w.jeep && d(p, w.jeep) < 140) {
-        label = '🚙 지프 문 잠그고 긴급 대피!! [Space]';
+        label = `🔒 ${vehShort} 문 잠그고 긴급 대피!! [Space]`;
       } else if (w.threat && w.threat.active && d(p, w.threat) < 165) {
-        label = w.threat.type === 'bear' ? '⚠️ 곰은 도끼 불가! 지프(🚙)로 뛰세요!' : '🪓 도끼로 멧돼지 공격! [Space]';
+        label = w.threat.type === 'bear' ? `⚠️ 곰은 도끼 불가! ${vehShort}로 뛰세요!` : '🪓 도끼로 멧돼지 공격! [Space]';
       } else if (w.fishing.active) {
         label = w.fishing.phase === 'bite' ? '🎯 황금 구간 맞춰 챔질!! [Space]' : '🎣 낚싯대 거두기 [Space]';
       } else if (w.ufoEvent && w.ufoEvent.active && Math.hypot(p.x - w.ufoEvent.alienX, p.y - w.ufoEvent.alienY) < 130) {
@@ -475,9 +611,11 @@
       } else if (w.viewpoint && d(p, w.viewpoint) < 125) {
         label = '🏞️ 절경 전망대 뷰 감상 & 촬영 [Space]';
       } else if (w.jeep && d(p, w.jeep) < 130) {
-        label = '🚙 지프 탑승 & 후레쉬 충전 [Space]';
+        label = veh.hasInterior
+          ? `${veh.icon} ${vehShort} 실내 차박 라운지 입장 [Space]`
+          : '🚙 지프 탑승 & 후레쉬 충전 [Space]';
       } else if (w.seoyeonEntity && d(p, w.seoyeonEntity) < 105) {
-        label = w.state.family.married ? '💕 아내 서연 & 가족 미션 보기 [Space]' : '💛 한서연과 대화·동행하기 [Space]';
+        label = w.state.family.married ? '💕 아내 서연 & 가족 미션 보기 [Space]' : '💛 한서연 5막 인연 & 선물하기 [Space]';
       } else if (w.npcVisit && w.npcVisit.active && d(p, w.npcVisit) < 140) {
         if (w.npcVisit.isHeroine) {
           label = '💛 백패커 한서연과 인사 나누기 [Space]';
@@ -538,6 +676,9 @@
       this._stopStarLoop();
       this.activeModal = null;
       document.getElementById('modal-backdrop')?.classList.add('hidden');
+      if (this.world.interiorState.active) {
+        this._refreshInteriorTexts();
+      }
     }
 
     renderModalContent() {
@@ -547,25 +688,33 @@
 
       switch (this.activeModal) {
         case 'bag':
-          titleEl.textContent = '🎒 캠핑 배낭 & 부시크래프트 작업대';
+          titleEl.textContent = '🎒 캠핑 배낭 · 부시크래프트 · 납품';
           this._renderBagModal(bodyEl);
           break;
         case 'cook':
-          titleEl.textContent = '🍳 노지 미식 요리 & 칼리타 핸드드립';
+          titleEl.textContent = '🍳 노지 미식 요리 · 드립커피 · 산장 납품';
           this._renderCookModal(bodyEl);
           break;
         case 'gear':
-          titleEl.textContent = '⛺ 실존 명품 캠핑 기어 & 텐트 스킨 샵';
+          titleEl.textContent = '⛺ 매니악 기어 · 스킨 · 유니모그/캠퍼밴 차고';
           this._renderGearModal(bodyEl);
           break;
+        case 'quests':
+          titleEl.textContent = '📋 캠퍼 의뢰 게시판 & 산장 직거래 정산소';
+          this._renderQuestsModal(bodyEl);
+          break;
+        case 'store':
+          titleEl.textContent = '🎲 개라지 브랜드 추첨 드랍 & 프리미엄 스토어';
+          this._renderStoreModal(bodyEl);
+          break;
         case 'map':
-          titleEl.textContent = '🗺️ 전국 6대 감성 노지 지도';
+          titleEl.textContent = '🗺️ 전국 6대 아이소메트릭 노지 지도';
           this._renderMapModal(bodyEl);
           break;
         case 'heroine':
           titleEl.textContent = this.world.state.family.married
             ? '👨‍👩‍👧 아내 한서연 & 아이 하늘이 가족 캠핑'
-            : '💛 노지 백패커 한서연과의 인연 & 동행 미션';
+            : '💕 한서연 5막 드라마틱 연애 · 프러포즈 서사';
           this._renderHeroineModal(bodyEl);
           break;
         case 'compendium':
@@ -573,7 +722,7 @@
           this._renderCompendiumModal(bodyEl);
           break;
         case 'radio':
-          titleEl.textContent = '📻 소니 단파 라디오 · 통기타 · 금속탐지기';
+          titleEl.textContent = '📻 단파 라디오 · 통기타 · 금속탐지 · 별자리';
           this._renderRadioModal(bodyEl);
           break;
         case 'treasure':
@@ -593,7 +742,7 @@
           this._renderNPCModal(bodyEl);
           break;
         case 'settings':
-          titleEl.textContent = '⚙️ 캠핑 설정 · 이벤트 체험 · 세이브';
+          titleEl.textContent = '⚙️ 캠핑 설정 · 출시 밸런스 QA 체험 · 세이브';
           this._renderSettingsModal(bodyEl);
           break;
         default:
@@ -602,31 +751,308 @@
     }
 
     // ========================================================================
-    // 히로인 한서연 인연 · 동행 미션 · 스몰웨딩 · 아이 하늘이 자연학교 모달!
+    // 상용화 모달 A: 📋 캠퍼 의뢰 게시판 & 산장 직거래 납품 정산소
+    // ========================================================================
+    _renderQuestsModal(el) {
+      const s = this.world.state;
+      this.world._ensureActiveQuests();
+      const quests = s.quests || [];
+      const clubMult = s.clubPassActive ? 1.35 : 1.0;
+      const royalMult = s.royalPassActive ? 2 : 1;
+
+      const sellableEntries = Object.entries(s.inventory || {}).filter(([id, cnt]) => {
+        const info = window.NojiData.ITEMS[id];
+        return cnt > 0 && info && info.sellPrice && id !== 'proposal_ring_box';
+      });
+
+      const totalFishGold = Object.entries(s.inventory || {}).reduce((acc, [id, cnt]) => {
+        const info = window.NojiData.ITEMS[id];
+        if (info && info.category === 'fish' && cnt > 0) return acc + info.sellPrice * cnt;
+        return acc;
+      }, 0);
+
+      el.innerHTML = `
+        <p class="helper-note">
+          📋 무의미한 단순 줍줍 대신 <strong>캠핑 의뢰 달성</strong>과 <strong>낚시·미식 요리 납품</strong>으로 캠핑 골드(🪙)와 보석(💎)을 모아 매니악 개라지 기어와 꿈의 <strong>유니모그 캠퍼밴</strong>을 장만하세요!
+          ${s.clubPassActive ? '<br/><strong style="color:#8ce99a;">🌲 [오지 클럽 패스 활성 중] 모든 의뢰 골드 보상 +35% 보너스 적용!</strong>' : ''}
+        </p>
+
+        <h4 class="sub-heading" style="margin-top:4px;">📌 진행 중인 캠퍼 의뢰 (완료 누적 ${s.questsCompletedCount || 0}건)</h4>
+        <div class="card-list">
+          ${quests.map((q) => {
+            const done = q.progress >= q.goal;
+            const gReward = Math.round(q.gold * clubMult);
+            const gemReward = Math.round(q.gems * royalMult);
+            const pct = Math.min(100, Math.round((q.progress / q.goal) * 100));
+            return `
+              <div class="card-item ${done ? 'ready' : ''}">
+                <div class="card-icon">${done ? '✅' : '📋'}</div>
+                <div class="card-main">
+                  <div class="card-title">
+                    ${escHtml(q.title)}
+                    <span class="badge-new">🪙 +${gReward}G · 💎 +${gemReward}</span>
+                  </div>
+                  <div class="card-desc">${escHtml(q.desc)} (${q.progress} / ${q.goal})</div>
+                  <div class="quest-prog-track"><div class="quest-prog-fill" style="width:${pct}%"></div></div>
+                </div>
+                <button class="btn-small ${done ? 'btn-warm' : 'btn-disabled'}" data-claim-quest="${q.uid}" ${done ? '' : 'disabled'}>
+                  ${done ? '🪙 보상 수령' : '진행 중'}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="section-box" style="margin-top:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <h4 style="margin:0;">🐟 산장 신선 어종 & 채집물 직거래 정산소</h4>
+            <button class="btn-small ${totalFishGold > 0 ? 'btn-warm' : 'btn-disabled'}" id="btn-sell-all-fish" ${totalFishGold > 0 ? '' : 'disabled'}>
+              🐟 어종 일괄 납품 (+${totalFishGold.toLocaleString()}G)
+            </button>
+          </div>
+          <div class="pantry-grid">
+            ${sellableEntries.map(([id, cnt]) => {
+              const info = window.NojiData.ITEMS[id];
+              return `
+                <div class="pantry-card">
+                  <span>${info.icon} <strong>${escHtml(info.name)}</strong> <span class="badge-qty">x${cnt}</span></span>
+                  <button class="btn-small" data-sell-item="${id}">납품 (+${info.sellPrice}G)</button>
+                </div>
+              `;
+            }).join('') || '<p class="empty-hint" style="grid-column:1/-1;">현재 배낭에 납품 가능한 어종·재료가 없습니다.</p>'}
+          </div>
+        </div>
+      `;
+
+      el.querySelectorAll('[data-claim-quest]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const quid = btn.getAttribute('data-claim-quest');
+          if (this.world.claimQuestReward(quid)) {
+            this.renderModalContent();
+            this.updateHUD();
+          }
+        });
+      });
+
+      el.querySelector('#btn-sell-all-fish')?.addEventListener('click', () => {
+        if (this.world.sellAllFish() > 0) {
+          this.renderModalContent();
+          this.updateHUD();
+        }
+      });
+
+      el.querySelectorAll('[data-sell-item]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const iid = btn.getAttribute('data-sell-item');
+          if (this.world.sellItem(iid, 1)) {
+            this.renderModalContent();
+            this.updateHUD();
+          }
+        });
+      });
+    }
+
+    // ========================================================================
+    // 상용화 모달 B: 🎲 개라지 브랜드 리미티드 추첨(Gacha) & 프리미엄 스토어
+    // ========================================================================
+    _renderStoreModal(el) {
+      const s = this.world.state;
+      const pityLeft = Math.max(1, 30 - (s.gachaPity || 0));
+      const droneCd = Math.ceil(this.world.timers.adDroneCooldown || 0);
+
+      const gachaCardsHtml = this.lastGachaResults
+        ? `
+          <div class="section-box" style="border-color:rgba(255,212,59,0.45);">
+            <h4>🎉 최근 개라지 브랜드 추첨 결과!</h4>
+            <div class="gacha-results-grid">
+              ${this.lastGachaResults.map((r) => `
+                <div class="gacha-card rarity-${r.rarity}">
+                  <div style="font-weight:800;margin-bottom:4px;">[${r.rarity}]</div>
+                  <div style="font-weight:700;color:#fff4dc;">${escHtml(r.name)}</div>
+                  <div style="margin-top:4px;font-size:11px;color:#ffd8a8;">
+                    ${r.isNew ? '✨ 신규 컬렉션 획득!' : (r.refundGold > 0 ? `🪙 페이백 +${r.refundGold}G` : '📦 추가 보유 +1')}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+      el.innerHTML = `
+        <div class="section-box" style="background:linear-gradient(135deg, rgba(35,28,20,0.92), rgba(20,26,34,0.92)); border-color:rgba(219,163,73,0.45);">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <h4 style="margin:0;">🎲 일본·글로벌 개라지 브랜드 리미티드 추첨 드랍</h4>
+            <span class="badge-new">💎 보유 보석: ${(s.gems || 0).toLocaleString()}개 · SSR 확정까지 ${pityLeft}회</span>
+          </div>
+          <p class="helper-note" style="margin-bottom:10px;">
+            현실에서도 추첨(Lottery)에 당첨되어야 구매할 수 있는 <strong>힐레베르그 아틀라스 밀스펙(SSR) · 제타 홀로그램 스킨(SSR) · NEIGHBORHOOD 블랙카모 · 사바티컬 모닝글로리 · 산조쿠 마운콜 · 이와타덴키 · H&amp;O · 오노 케즈루</strong> 한정판 라인업! (중복 시 +650G 즉시 환급)
+          </p>
+          <div class="action-grid">
+            <button class="btn-action-card" id="btn-gacha-1" style="border-color:#74c0fc;">
+              <strong>🎲 1회 리미티드 추첨 응모 (💎 100)</strong>
+              <span>운명의 단일 추첨! (SSR 확률 8% · 천장 카운트 +1)</span>
+            </button>
+            <button class="btn-action-card" id="btn-gacha-10" style="border-color:#ffd43b;background:rgba(219,163,73,0.18);">
+              <strong>🔥 10회 연속 추첨 응모 (💎 900 · 10% 할인!)</strong>
+              <span>최소 [SR 등급 개라지 명품] 1개 이상 100% 확정 보장!</span>
+            </button>
+          </div>
+        </div>
+
+        ${gachaCardsHtml}
+
+        <h4 class="sub-heading">🛍️ 솔바람 멤버십 패스 & 보급 패키지 (프리뷰 스토어 체험 가능)</h4>
+        <div class="card-list">
+          ${(window.NojiData.STORE_PACKAGES || []).map((pkg) => {
+            const isAd = pkg.type === 'ad';
+            const boughtPass = (pkg.id === 'club_pass_monthly' && s.clubPassActive) ||
+              (pkg.id === 'season_royal_pass' && s.royalPassActive) ||
+              (pkg.id === 'starter_garage_pack' && s.starterPackBought);
+            const disabled = boughtPass || (isAd && droneCd > 0);
+            const btnLabel = boughtPass
+              ? '활성화됨'
+              : (isAd ? (droneCd > 0 ? `쿨타임 ${droneCd}초` : '📺 무료 호출') : `${pkg.priceLabel}`);
+            return `
+              <div class="card-item ${boughtPass ? 'ready' : ''}">
+                <div class="card-icon">${isAd ? '🚁' : (pkg.type === 'pass' ? '🌲' : (pkg.type === 'season' ? '👑' : '💎'))}</div>
+                <div class="card-main">
+                  <div class="card-title">
+                    ${escHtml(pkg.name)}
+                    ${boughtPass ? '<span class="badge-new">적용 중!</span>' : ''}
+                  </div>
+                  <div class="card-desc">${escHtml(pkg.desc)}</div>
+                </div>
+                <button class="btn-small ${disabled ? 'btn-disabled' : 'btn-warm'}" data-buy-pkg="${pkg.id}" ${disabled ? 'disabled' : ''}>
+                  ${escHtml(btnLabel)}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+
+      el.querySelector('#btn-gacha-1')?.addEventListener('click', () => {
+        const res = this.world.rollGarageDrop(1);
+        if (res) {
+          this.lastGachaResults = res;
+          this.renderModalContent();
+          this.updateHUD();
+        }
+      });
+
+      el.querySelector('#btn-gacha-10')?.addEventListener('click', () => {
+        const res = this.world.rollGarageDrop(10);
+        if (res) {
+          this.lastGachaResults = res;
+          this.renderModalContent();
+          this.updateHUD();
+        }
+      });
+
+      el.querySelectorAll('[data-buy-pkg]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-buy-pkg');
+          if (this.world.purchaseStorePackage(pid)) {
+            this.renderModalContent();
+            this.updateHUD();
+          }
+        });
+      });
+    }
+
+    // ========================================================================
+    // 히로인 한서연 스타듀밸리식 5막 드라마틱 연애 · 반지함 조각 · 스몰웨딩 · 가족 모달!
     // ========================================================================
     _renderHeroineModal(el) {
-      const fam = this.world.state.family;
+      const s = this.world.state;
+      const fam = s.family;
       const hData = window.NojiData.HEROINE;
       const aff = Math.round(fam.affection || 0);
       const present = this.world.isSeoyeonPresent();
+      const chStatus = this.world.getNextHeartChapterStatus();
+      const cap = this.world._getAffectionCapForChapter();
 
       let curStage = hData.stages[0];
       hData.stages.forEach((st) => {
         if (aff >= st.min) curStage = st;
       });
-      if (fam.married) curStage = hData.stages[3];
+      if (fam.married) curStage = hData.stages[hData.stages.length - 1];
 
       const defaultMsg = fam.hasChild
         ? '“여보, 오늘 하늘이한테 파이어스틸 쓰는 법이랑 별자리 찾는 법도 하나씩 알려주자 💕”'
         : (fam.married
-          ? '“단둘이 즐기는 신혼 노지캠핑도 너무 꿈같아요! 이제 우리 아이 하늘이와도 함께 첫 캠핑을 떠나볼까요?”'
+          ? '“수많은 계절을 지나 당신과 부부가 되어 캠핑하고 있다니 꿈만 같아요! 이제 우리 아이 하늘이와도 함께 떠나볼까요?”'
           : (present
-            ? '“모닥불 온기랑 솔바람 냄새가 너무 좋네요. 오늘 어떤 요리를 같이 만들어 볼까요?”'
-            : '현재 서연님은 다른 능선을 백패킹 중입니다. 간헐적으로 숲가에 찾아오거나, 아래 무전기로 박지 근처에 초대할 수 있습니다!'));
+            ? curStage.desc
+            : '현재 서연님은 다른 능선을 촬영 중입니다. 아래 무전기로 박지 근처에 초대해 오늘의 대화와 선물을 나눠보세요!'));
 
       const bubbleText = this.lastHeroineReply || defaultMsg;
 
-      // 1) 결혼 후 아이 자연학교 미션 섹션
+      // 다음 드라마틱 챕터 배너
+      let chapterGateHtml = '';
+      if (!fam.married && chStatus) {
+        const ch = chStatus.chapter;
+        chapterGateHtml = `
+          <div class="section-box" style="margin-top:14px; border-color:${chStatus.ready ? '#ffd43b' : 'rgba(255,255,255,0.14)'}; background:${chStatus.ready ? 'rgba(219,163,73,0.16)' : 'rgba(255,255,255,0.03)'};">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <h4 style="margin:0 0 4px;">🎬 ${escHtml(ch.title)}</h4>
+                <div class="card-desc">
+                  ${chStatus.ready
+                    ? '✨ 모든 서사 조건이 충족되었습니다! 지금 바로 극적인 스토리 컷신을 감상하세요!'
+                    : `🔒 해금 조건: ${escHtml(chStatus.missing.join(' · '))}`}
+                </div>
+              </div>
+              <button class="btn-small ${chStatus.ready ? 'btn-warm' : 'btn-disabled'}" id="btn-trigger-chapter" ${chStatus.ready ? '' : 'disabled'}>
+                ${chStatus.ready ? `🎬 제${ch.chapter}막 컷신 보기!` : '조건 진행 중'}
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // 오늘의 선물 건네기 UI (취향 선물 하이라이트)
+      const giftCandidates = ['coffee_bean', 'coffee_herb', 'neungi_mushroom', 'marshmallow', 'wild_berry', 'shiitake'];
+      const giftedToday = fam.lastGiftDay === s.day;
+      const giftBoxHtml = (!fam.married && present)
+        ? `
+          <div class="section-box" style="margin-top:12px;">
+            <h4>🎁 서연님에게 오늘의 캠핑 선물 건네기 ${giftedToday ? '<span class="badge-qty">오늘 선물 완료 (숙면 후 초기화)</span>' : '<span class="badge-new">1일 1회 · 취향 저격 시 +11%!</span>'}</h4>
+            <div class="settings-btn-row">
+              ${giftCandidates.map((gid) => {
+                const info = window.NojiData.ITEMS[gid];
+                const cnt = s.inventory[gid] || 0;
+                const isFav = (hData.favoriteGifts || []).includes(gid);
+                const ok = cnt > 0 && !giftedToday;
+                return `
+                  <button class="btn-small ${ok ? (isFav ? 'btn-warm' : '') : 'btn-disabled'}" data-gift-heroine="${gid}" ${ok ? '' : 'disabled'}>
+                    ${info.icon} ${escHtml(info.name)} (보유 ${cnt})${isFav ? ' 💖선호' : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+      // 제4막 프러포즈용 수제 자작나무 반지함 조각 카드
+      const ringCraftHtml = (!fam.married && (fam.storyChapter || 0) >= 2 && !fam.ringCrafted)
+        ? `
+          <div class="section-box" style="margin-top:12px;border-color:rgba(255,212,59,0.35);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <h4 style="margin:0 0 4px;">💍 [프러포즈 준비] 자작나무 수제 각인 반지함 조각하기</h4>
+                <div class="card-desc">
+                  필요 재료: 🗡️헬레 테마가미 나이프(${s.ownedGear.bush_knife ? '보유' : '미보유'}) · 🪵자작나무 원목 ${s.inventory.birch_log || 0}/2 · ${s.treasuresFound.gold_ring ? '💍24K 순금반지 보유!' : `🪙세공금 800G (보유 ${s.gold}G)`}
+                </div>
+              </div>
+              <button class="btn-small btn-warm" id="btn-craft-ring">💍 반지함 깎기</button>
+            </div>
+          </div>
+        `
+        : '';
+
       let missionHtml = '';
       if (fam.married && fam.hasChild) {
         missionHtml = `
@@ -643,7 +1069,7 @@
                       ${escHtml(cm.title)}
                       ${done ? '<span class="badge-qty">수료 완료!</span>' : (isCurrent ? '<span class="badge-new">현재 수업 중!</span>' : '')}
                     </div>
-                    <div class="card-desc">${escHtml(cm.desc)} (보상: +${cm.pointsReward}P)</div>
+                    <div class="card-desc">${escHtml(cm.desc)} (보상: +${cm.goldReward}G)</div>
                     ${done ? `<div class="card-sub" style="margin-top:4px;">${escHtml(cm.kidDialogue)}</div>` : ''}
                   </div>
                 </div>
@@ -653,7 +1079,7 @@
         `;
       } else {
         missionHtml = `
-          <h4 class="sub-heading">💕 서연과 함께하는 노지 동행 미션 (호감도 40%부터 지프 동행 여행!)</h4>
+          <h4 class="sub-heading">💕 서연과 함께하는 노지 커플 미션 (제2막 컷신 달성 시 전국 노지 동행!)</h4>
           <div class="card-list">
             ${hData.coupleMissions.map((m) => {
               const done = Boolean(fam.coupleMissionsDone[m.id]);
@@ -663,7 +1089,7 @@
                   <div class="card-main">
                     <div class="card-title">
                       ${escHtml(m.title)}
-                      ${done ? '<span class="badge-qty">추억 완성!</span>' : `<span class="badge-new">호감도 +${m.affectionReward}% · +${m.pointsReward}P</span>`}
+                      ${done ? '<span class="badge-qty">추억 완성!</span>' : `<span class="badge-new">호감도 +${m.affectionReward}% · +${m.goldReward}G</span>`}
                     </div>
                     <div class="card-desc">${escHtml(m.desc)}</div>
                   </div>
@@ -674,6 +1100,9 @@
         `;
       }
 
+      const talkedToday = fam.lastTalkDay === s.day && !fam.married;
+      const dinedToday = fam.lastDineDay === s.day;
+
       el.innerHTML = `
         <div class="npc-dialog-card">
           <div class="npc-avatar">${fam.hasChild ? '👨‍👩‍👧' : (fam.married ? '💍' : '📷')}</div>
@@ -681,24 +1110,26 @@
             <div class="npc-name-row">
               <strong>한서연</strong>
               <span class="badge-new">${escHtml(fam.married ? hData.marriedTitle : curStage.label)}</span>
-              <span class="badge-qty">호감도 ${aff}%</span>
+              <span class="badge-qty">호감도 ${aff}%${!fam.married && cap < 100 ? ` (현재 막 상한 ${cap}%)` : ''}</span>
             </div>
             <div class="affection-bar-wrap">
               <div class="affection-bar-fill" style="width:${aff}%"></div>
             </div>
-            <p class="npc-bubble">“${escHtml(bubbleText)}”</p>
+            <p class="npc-bubble">${escHtml(bubbleText)}</p>
           </div>
         </div>
+
+        ${chapterGateHtml}
 
         <div class="action-grid" style="margin-top:14px;">
           ${present ? `
             <button class="btn-action-card" id="btn-heroine-talk">
-              <strong>💬 다정한 캠핑 대화 나누기</strong>
-              <span>모닥불 앞에서 마음 나누기 (+12% 호감도 · +8P)</span>
+              <strong>💬 오늘의 깊은 캠핑 대화 ${talkedToday ? '(오늘 완료)' : '(1일 1회 · +7%)'}</strong>
+              <span>모닥불 앞에서 진솔한 삶의 이야기 나누기</span>
             </button>
             <button class="btn-action-card" id="btn-heroine-dine">
-              <strong>☕ 시에라컵 커피 & 요리 함께 나누기</strong>
-              <span>온기·포만감 회복 & 게이샤 원두 선물 (+16% 호감도 · +14P)</span>
+              <strong>☕ 시에라컵 티타임 나누기 ${dinedToday ? '(오늘 완료)' : '(1일 1회 · +6%)'}</strong>
+              <span>온기·포만감·평온 회복 & 다정한 교감</span>
             </button>
           ` : `
             <button class="btn-action-card" id="btn-heroine-call">
@@ -707,10 +1138,10 @@
             </button>
           `}
 
-          ${aff >= 100 && !fam.married ? `
-            <button class="btn-action-card" id="btn-heroine-wedding" style="border-color:#ffd43b;background:rgba(232,176,84,0.22);">
-              <strong>💍 [호감도 100%] 자작나무 숲 노지 스몰웨딩 프러포즈!</strong>
-              <span>서연님과 부부가 되고 결혼 선물 [노르디스크 벨텐트 + 나바호 스킨] 받기!</span>
+          ${(fam.storyChapter || 0) >= 4 && aff >= 100 && !fam.married ? `
+            <button class="btn-action-card" id="btn-heroine-wedding" style="border-color:#ffd43b;background:rgba(232,176,84,0.24);">
+              <strong>💍 [제5막 피날레] 자작나무 숲 별빛 스몰웨딩 올리기!!</strong>
+              <span>4막의 서사를 모두 거쳐 평생의 부부가 되고 [노르디스크 벨텐트 + 나탈디자인 스킨 + 1,200G] 받기!</span>
             </button>
           ` : ''}
 
@@ -722,8 +1153,32 @@
           ` : ''}
         </div>
 
+        ${giftBoxHtml}
+        ${ringCraftHtml}
         ${missionHtml}
       `;
+
+      el.querySelector('#btn-trigger-chapter')?.addEventListener('click', () => {
+        this.world.triggerNextHeartChapter();
+        this.updateHUD();
+      });
+
+      el.querySelector('#btn-craft-ring')?.addEventListener('click', () => {
+        if (this.world.craftProposalRingBox()) {
+          this.renderModalContent();
+          this.updateHUD();
+        }
+      });
+
+      el.querySelectorAll('[data-gift-heroine]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const iid = btn.getAttribute('data-gift-heroine');
+          const res = this.world.giveHeroineGift(iid);
+          if (res) this.lastHeroineReply = res;
+          this.renderModalContent();
+          this.updateHUD();
+        });
+      });
 
       el.querySelector('#btn-heroine-talk')?.addEventListener('click', () => {
         const res = this.world.heroineAction('talk');
@@ -787,15 +1242,15 @@
         <div class="action-grid" style="margin-top:14px;">
           <button class="btn-action-card" id="btn-npc-talk">
             <strong>💬 도란도란 노지 이야기 나누기</strong>
-            <span>캠핑 노하우와 장비 팁 듣기 ${visit.talked ? '(대화 완료)' : '(+6 평온 P)'}</span>
+            <span>개라지 기어 정보와 캠핑 팁 듣기 ${visit.talked ? '(대화 완료)' : '(+35G)'}</span>
           </button>
           <button class="btn-action-card" id="btn-npc-eat" ${visit.ateTogether ? 'disabled style="opacity:0.5"' : ''}>
             <strong>🍲 [${escHtml(info.foodName)}] 같이 먹기</strong>
-            <span>${visit.ateTogether ? '함께 든든히 나눠 먹었습니다' : '포만감 +42 · 온기 +24 · 평온 +12P & 답례 선물!'}</span>
+            <span>${visit.ateTogether ? '함께 든든히 나눠 먹었습니다' : '포만감 +42 · 온기 +24 · +65G & 답례 선물!'}</span>
           </button>
           <button class="btn-action-card" id="btn-npc-drink" ${visit.drankTogether ? 'disabled style="opacity:0.5"' : ''}>
             <strong>🍻 [${escHtml(info.drinkName)}] 같이 마시기</strong>
-            <span>${visit.drankTogether ? '따뜻하게 잔을 나누었습니다' : '온기 +36 · 체력 100% 회복 · 평온 +15P!'}</span>
+            <span>${visit.drankTogether ? '따뜻하게 잔을 나누었습니다' : '온기 +36 · 체력 100% 회복 · +75G!'}</span>
           </button>
         </div>
       `;
@@ -822,6 +1277,8 @@
 
     _renderBagModal(el) {
       const inv = this.world.state.inventory;
+      const og = this.world.state.ownedGear;
+      const splitYield = og.golden_axe ? 8 : (og.hultafors_axe ? 6 : 4);
       const bat = Math.round(this.world.state.player.flashlightBattery ?? 100);
       const firepits = this.world.getPlacedGearList().filter((g) => this.world.getGearInfo(g.gearId)?.category === 'fire');
       const primaryFire = firepits[0];
@@ -832,6 +1289,7 @@
           const info = window.NojiData.ITEMS[id];
           if (!info) return '';
           const canBurn = (info.category === 'fuel' || info.category === 'tinder') && primaryFire;
+          const canSell = Boolean(info.sellPrice && id !== 'proposal_ring_box');
           return `
             <div class="card-item">
               <div class="card-icon">${info.icon}</div>
@@ -839,7 +1297,10 @@
                 <div class="card-title">${escHtml(info.name)} <span class="badge-qty">x${cnt}</span></div>
                 <div class="card-desc">${escHtml(info.desc)}</div>
               </div>
-              ${canBurn ? `<button class="btn-small btn-warm" data-burn="${id}">🔥 화로 투입</button>` : ''}
+              <div class="btn-dual-stack">
+                ${canBurn ? `<button class="btn-small btn-warm" data-burn="${id}">🔥 화로 투입</button>` : ''}
+                ${canSell ? `<button class="btn-small" data-bag-sell="${id}">🪙 +${info.sellPrice}G 납품</button>` : ''}
+              </div>
             </div>
           `;
         })
@@ -847,37 +1308,37 @@
 
       el.innerHTML = `
         <div class="section-box">
-          <h4>🪓 부시크래프트 & 장비 점검</h4>
+          <h4>🪓 부시크래프트 작업대 & 야영 관리</h4>
           <div class="action-grid">
             <button class="btn-action-card" id="act-split-oak">
               <strong>🪓 참나무 장작 패기</strong>
-              <span>참나무 원목 1 → 장작 ${this.world.state.ownedGear.hultafors_axe ? 3 : 2}개 (보유: ${inv.oak_log || 0})</span>
+              <span>참나무 원목 1 → 장작 ${splitYield}개 (보유: ${inv.oak_log || 0})</span>
             </button>
             <button class="btn-action-card" id="act-split-birch">
               <strong>✨ 자작나무 장작 패기</strong>
-              <span>자작나무 원목 1 → 황금불꽃 장작 ${this.world.state.ownedGear.hultafors_axe ? 3 : 2}개 (보유: ${inv.birch_log || 0})</span>
+              <span>자작나무 원목 1 → 황금불꽃 장작 ${splitYield}개 (보유: ${inv.birch_log || 0})</span>
             </button>
             <button class="btn-action-card" id="act-featherstick">
-              <strong>🪶 모라나이프 페더스틱 깎기</strong>
-              <span>착화제 제작 ${this.world.state.ownedGear.bush_knife ? '(사용 가능)' : '(기어샵 모라나이프 필요)'}</span>
+              <strong>🪶 헬레 나이프 페더스틱 깎기</strong>
+              <span>착화제 제작 ${og.bush_knife ? '(사용 가능)' : '(기어샵 헬레 나이프 필요)'}</span>
             </button>
             <button class="btn-action-card" id="act-charge-battery">
-              <strong>🔋 오라이트 충전지 교체 (${bat}%)</strong>
-              <span>21700 충전지 사용 (보유: ${inv.battery_pack || 0} · 지프차 무료 완충)</span>
+              <strong>🔋 전술 라이트 배터리 교체 (${bat}%)</strong>
+              <span>21700 충전지 사용 (보유: ${inv.battery_pack || 0} · 차량 무료 완충)</span>
             </button>
             <button class="btn-action-card" id="act-clean-all">
               <strong>🌱 박지 주변 클린 정리 (LNT)</strong>
-              <span>남은 재·흔적 정리 (${this.world.cleanNodes.length}곳) · 자연친화도 상승</span>
+              <span>남은 재·흔적 정리 (${this.world.cleanNodes.length}곳) · 골드 & 자연친화도 획득</span>
             </button>
             <button class="btn-action-card" id="act-sleep-morning">
-              <strong>🌅 텐트 숙면 (새벽 물안개 아침 맞이)</strong>
-              <span>상쾌한 새벽 05:48 물안개 피는 아침으로 시간 넘기기</span>
+              <strong>🌅 숙면하기 (다음 날 새벽 물안개 맞이)</strong>
+              <span>다음 날(${this.world.state.day + 1}일차) 05:48 기상 · 서연 일일 대화/선물 초기화!</span>
             </button>
           </div>
         </div>
         <h4 class="sub-heading">🎒 배낭 속 보유 물품</h4>
         <div class="card-list">
-          ${itemsHtml || '<p class="empty-hint">배낭이 비어 있습니다. 숲과 강변을 거닐며 재료를 채집해보세요!</p>'}
+          ${itemsHtml || '<p class="empty-hint">배낭이 비어 있습니다. 숲과 강변을 거닐며 재료를 얻거나 낚시를 즐겨보세요!</p>'}
         </div>
       `;
 
@@ -902,9 +1363,10 @@
         this.updateHUD();
       });
       el.querySelector('#act-sleep-morning')?.addEventListener('click', () => {
-        this.world.sleepUntilMorning();
-        this.closeModal();
-        this.updateHUD();
+        if (this.world.sleepUntilMorning()) {
+          this.closeModal();
+          this.updateHUD();
+        }
       });
 
       el.querySelectorAll('[data-burn]').forEach((btn) => {
@@ -917,11 +1379,22 @@
           }
         });
       });
+
+      el.querySelectorAll('[data-bag-sell]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const iid = btn.getAttribute('data-bag-sell');
+          if (this.world.sellItem(iid, 1)) {
+            this.renderModalContent();
+            this.updateHUD();
+          }
+        });
+      });
     }
 
     _renderCookModal(el) {
       const hasFire = this.world.hasLitFire();
       const inv = this.world.state.inventory;
+      const gold = this.world.state.gold || 0;
 
       const formatIng = (r) => {
         if (r.anyFish) {
@@ -948,7 +1421,7 @@
       el.innerHTML = `
         <div class="fire-status-banner ${hasFire ? 'lit' : 'unlit'}">
           ${hasFire
-            ? '🔥 피코그릴·화로대에 따뜻한 불꽃이 피어올라 모든 캠핑 요리와 칼리타 드립커피 추출이 가능합니다!'
+            ? '🔥 산조쿠·피코그릴 화로(또는 캠퍼밴 갤리)에 불꽃이 살아있어 미식 요리와 테이크아웃 납품 조리가 가능합니다!'
             : '⚠️ 현재 불이 켜진 화로대/화목난로가 없습니다. 먼저 화로대에 장작을 넣어 불을 지펴주세요.'}
         </div>
 
@@ -962,25 +1435,30 @@
                 <div class="card-main">
                   <div class="card-title">
                     ${escHtml(r.name)}
-                    ${cookedCnt === 0 ? '<span class="badge-new">첫 조리 보너스!</span>' : `<span class="badge-qty">${cookedCnt}회 조리</span>`}
+                    ${cookedCnt === 0 ? '<span class="badge-new">첫 완성 +110G · +8💎!</span>' : `<span class="badge-qty">${cookedCnt}회 조리</span>`}
                   </div>
                   <div class="card-sub">${escHtml(formatIng(r))}</div>
                   <div class="card-desc">${escHtml(r.desc)}</div>
                 </div>
-                <button class="btn-small ${ok ? 'btn-warm' : 'btn-disabled'}" data-cook="${r.id}" ${ok ? '' : 'disabled'}>
-                  ${ok ? '🍳 요리하기' : '준비 필요'}
-                </button>
+                <div class="btn-dual-stack">
+                  <button class="btn-small ${ok ? 'btn-warm' : 'btn-disabled'}" data-cook="${r.id}" ${ok ? '' : 'disabled'}>
+                    ${ok ? '🍳 직접 식사' : '재료/불 필요'}
+                  </button>
+                  <button class="btn-small ${ok ? '' : 'btn-disabled'}" data-deliver="${r.id}" ${ok ? '' : 'disabled'}>
+                    📦 납품 (+${r.sellBonus}G)
+                  </button>
+                </div>
               </div>
             `;
           }).join('')}
         </div>
 
-        <h4 class="sub-heading">🧊 캠핑 쿨러 식재료 & 보급품 보충 (보유 평온: ${this.world.state.serenityPoints}P)</h4>
+        <h4 class="sub-heading">🧊 YETI 툰드라 쿨러 식재료 & 배터리 보급 (보유 골드: 🪙 ${gold.toLocaleString()}G)</h4>
         <div class="pantry-grid">
           ${pantryItems.map((item) => `
             <div class="pantry-card">
               <div>${item.icon} <strong>${escHtml(item.name)}</strong> <span class="badge-qty">보유 ${inv[item.id] || 0}</span></div>
-              <button class="btn-small" data-buy-pantry="${item.id}">+2개 (${item.price}P)</button>
+              <button class="btn-small" data-buy-pantry="${item.id}">+2개 (${item.price}G)</button>
             </div>
           `).join('')}
         </div>
@@ -989,7 +1467,17 @@
       el.querySelectorAll('[data-cook]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const rid = btn.getAttribute('data-cook');
-          if (this.world.cookRecipe(rid)) {
+          if (this.world.cookRecipe(rid, false)) {
+            this.renderModalContent();
+            this.updateHUD();
+          }
+        });
+      });
+
+      el.querySelectorAll('[data-deliver]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rid = btn.getAttribute('data-deliver');
+          if (this.world.cookRecipe(rid, true)) {
             this.renderModalContent();
             this.updateHUD();
           }
@@ -1008,7 +1496,7 @@
     }
 
     // ========================================================================
-    // 실존 명품 기어 배치 · 기어샵 · 텐트 스킨 샵 (3탭 통합!)
+    // 명품·개라지 기어 배치 · 기어샵 · 텐트스킨 · 엔드컨텐츠 드림카(유니모그) 차고 (4탭!)
     // ========================================================================
     _renderGearModal(el) {
       const s = this.world.state;
@@ -1016,9 +1504,10 @@
 
       el.innerHTML = `
         <div class="tabs-row">
-          <button class="tab-btn ${this.gearTab === 'place' ? 'active' : ''}" data-gtab="place">🏕️ 내 사이트 배치/관리</button>
-          <button class="tab-btn ${this.gearTab === 'shop' ? 'active' : ''}" data-gtab="shop">🛒 실존 명품 기어샵 (${s.serenityPoints}P)</button>
-          <button class="tab-btn ${this.gearTab === 'skins' ? 'active' : ''}" data-gtab="skins">🎨 텐트 스킨 샵 (카모·디자인)</button>
+          <button class="tab-btn ${this.gearTab === 'place' ? 'active' : ''}" data-gtab="place">🏕️ 사이트 배치</button>
+          <button class="tab-btn ${this.gearTab === 'shop' ? 'active' : ''}" data-gtab="shop">🛒 명품·개라지샵 (${(s.gold || 0).toLocaleString()}G)</button>
+          <button class="tab-btn ${this.gearTab === 'skins' ? 'active' : ''}" data-gtab="skins">🎨 매니악 스킨</button>
+          <button class="tab-btn ${this.gearTab === 'vehicles' ? 'active' : ''}" data-gtab="vehicles">🚛 드림카·유니모그 차고</button>
         </div>
         <div id="gear-tab-content"></div>
       `;
@@ -1035,7 +1524,7 @@
       if (this.gearTab === 'place') {
         const ownedPlaceables = window.NojiData.GEAR.filter((g) => g.placeable && (s.ownedGear[g.id] || 0) > 0);
         content.innerHTML = `
-          <p class="helper-note">💡 모든 장비는 실제 캠핑 명품 모델(힐레베르그, 노르디스크, 텐티피, 커밋체어, 헬리녹스, 스노우피크, 페트로막스 등) 도트로 피칭됩니다. 의자를 2개 두면 서연님과 나란히 앉아 불멍합니다!</p>
+          <p class="helper-note">💡 디아블로식 <strong>2:1 아이소메트릭 그리드</strong> 위에 제인아츠, 사바티컬, 산조쿠마운틴, 이와타덴키, Zpacks, 힐레베르그 등 실존 하이엔드 장비를 자유롭게 배치하세요!</p>
           <div class="card-list">
             ${ownedPlaceables.map((g) => {
               const owned = s.ownedGear[g.id] || 0;
@@ -1045,7 +1534,11 @@
                 <div class="card-item">
                   <div class="card-icon">${g.icon}</div>
                   <div class="card-main">
-                    <div class="card-title">${escHtml(g.name)} <span class="badge-qty">여분 ${avail} / 보유 ${owned}</span></div>
+                    <div class="card-title">
+                      ${g.brand ? `<span class="badge-new">${escHtml(g.brand)}</span> ` : ''}
+                      ${escHtml(g.name)}
+                      <span class="badge-qty">여분 ${avail} / 보유 ${owned}</span>
+                    </div>
                     <div class="card-desc">${escHtml(g.desc)}</div>
                   </div>
                   <button class="btn-small ${avail > 0 ? 'btn-warm' : 'btn-disabled'}" data-start-place="${g.id}" ${avail > 0 ? '' : 'disabled'}>
@@ -1056,7 +1549,7 @@
             }).join('')}
           </div>
 
-          <h4 class="sub-heading">📦 현재 노지에 펼쳐진 실존 장비 (${placedList.length}개)</h4>
+          <h4 class="sub-heading">📦 현재 노지에 설치된 장비 (${placedList.length}개)</h4>
           <div class="pantry-grid">
             ${placedList.map((pg) => {
               const info = this.world.getGearInfo(pg.gearId);
@@ -1089,24 +1582,34 @@
         });
       } else if (this.gearTab === 'shop') {
         content.innerHTML = `
+          <p class="helper-note">🏷️ 스웨덴·덴마크·미국 UL 명품부터 일본 나가노·산조 발 매니악 개라지 브랜드(ZANE ARTS, SABBATICAL, Sanzoku Mountain, iwatadenki, 38explore, neru design works, H&amp;O)까지 총망라했습니다!</p>
           <div class="card-list">
             ${window.NojiData.GEAR.filter((g) => g.price > 0).map((g) => {
               const owned = s.ownedGear[g.id] || 0;
               const maxedTool = !g.placeable && owned >= 1;
-              const canAfford = s.serenityPoints >= g.price && !maxedTool;
+              const canGold = (s.gold || 0) >= g.price && !maxedTool;
+              const canGem = Boolean(g.gemPrice && (s.gems || 0) >= g.gemPrice && !maxedTool);
               return `
                 <div class="card-item">
                   <div class="card-icon">${g.icon}</div>
                   <div class="card-main">
                     <div class="card-title">
+                      ${g.brand ? `<span class="badge-new">${escHtml(g.brand)}</span> ` : ''}
                       ${escHtml(g.name)}
                       ${owned > 0 ? `<span class="badge-qty">보유 ${owned}</span>` : ''}
                     </div>
                     <div class="card-desc">${escHtml(g.desc)}</div>
                   </div>
-                  <button class="btn-small ${canAfford ? 'btn-warm' : 'btn-disabled'}" data-buy-gear="${g.id}" ${canAfford ? '' : 'disabled'}>
-                    ${maxedTool ? '보유 완료' : `✨ ${g.price}P 구매`}
-                  </button>
+                  <div class="btn-dual-stack">
+                    <button class="btn-small ${canGold ? 'btn-warm' : 'btn-disabled'}" data-buy-gear="${g.id}" ${canGold ? '' : 'disabled'}>
+                      ${maxedTool ? '보유 완료' : `🪙 ${g.price.toLocaleString()}G`}
+                    </button>
+                    ${!maxedTool && g.gemPrice ? `
+                      <button class="btn-small ${canGem ? '' : 'btn-disabled'}" data-buy-gear-gem="${g.id}" ${canGem ? '' : 'disabled'}>
+                        💎 ${g.gemPrice} 즉시해금
+                      </button>
+                    ` : ''}
+                  </div>
                 </div>
               `;
             }).join('')}
@@ -1116,21 +1619,32 @@
         content.querySelectorAll('[data-buy-gear]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const gid = btn.getAttribute('data-buy-gear');
-            if (this.world.buyGear(gid)) {
+            if (this.world.buyGear(gid, false)) {
               this.renderModalContent();
               this.updateHUD();
             }
           });
         });
-      } else {
-        // 🎨 텐트 스킨 샵 탭
+
+        content.querySelectorAll('[data-buy-gear-gem]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const gid = btn.getAttribute('data-buy-gear-gem');
+            if (this.world.buyGear(gid, true)) {
+              this.renderModalContent();
+              this.updateHUD();
+            }
+          });
+        });
+      } else if (this.gearTab === 'skins') {
         content.innerHTML = `
-          <p class="helper-note">🎨 보유한 모든 텐트(알락 2, 텐티피 지르콘, 노르디스크 아스가르드, 아틀라스)에 즉시 원하는 카모플라주 및 디자인 패턴 스킨을 입힐 수 있습니다!</p>
+          <p class="helper-note">🎨 보유한 모든 쉘터(제쿠M, 모닝글로리, 듀플렉스, 아스가르드, 아틀라스 등)에 즉시 카모플라주·다이니마 DCF·나탈디자인 패턴을 적용할 수 있습니다!</p>
           <div class="card-list">
             ${window.NojiData.TENT_SKINS.map((sk) => {
               const owned = Boolean(s.ownedSkins[sk.id]);
               const isActive = s.activeTentSkin === sk.id;
-              const canBuy = owned || s.serenityPoints >= sk.price;
+              const goldOnly = sk.price > 0;
+              const canGold = owned || (goldOnly && (s.gold || 0) >= sk.price);
+              const canGem = !owned && sk.gemPrice > 0 && (s.gems || 0) >= sk.gemPrice;
               return `
                 <div class="card-item ${isActive ? 'ready' : ''}">
                   <div class="skin-swatch" style="background:linear-gradient(135deg, ${sk.light}, ${sk.base} 50%, ${sk.shade}); border-color:${sk.accent};">
@@ -1139,13 +1653,28 @@
                   <div class="card-main">
                     <div class="card-title">
                       ${escHtml(sk.name)}
-                      ${isActive ? '<span class="badge-new">현재 착용 중</span>' : (owned ? '<span class="badge-qty">보유 중</span>' : '')}
+                      ${isActive ? '<span class="badge-new">착용 중</span>' : (owned ? '<span class="badge-qty">보유 중</span>' : '')}
                     </div>
                     <div class="card-desc">${escHtml(sk.desc)}</div>
                   </div>
-                  <button class="btn-small ${isActive ? 'btn-disabled' : (canBuy ? 'btn-warm' : 'btn-disabled')}" data-skin="${sk.id}" ${isActive || !canBuy ? 'disabled' : ''}>
-                    ${isActive ? '적용됨' : (owned ? '🎨 스킨 적용' : `✨ ${sk.price}P 해금`)}
-                  </button>
+                  <div class="btn-dual-stack">
+                    ${owned ? `
+                      <button class="btn-small ${isActive ? 'btn-disabled' : 'btn-warm'}" data-skin="${sk.id}" ${isActive ? 'disabled' : ''}>
+                        ${isActive ? '적용됨' : '🎨 스킨 적용'}
+                      </button>
+                    ` : `
+                      ${sk.price > 0 ? `
+                        <button class="btn-small ${canGold ? 'btn-warm' : 'btn-disabled'}" data-skin="${sk.id}" ${canGold ? '' : 'disabled'}>
+                          🪙 ${sk.price.toLocaleString()}G
+                        </button>
+                      ` : ''}
+                      ${sk.gemPrice > 0 ? `
+                        <button class="btn-small ${canGem ? '' : 'btn-disabled'}" data-skin-gem="${sk.id}" ${canGem ? '' : 'disabled'}>
+                          💎 ${sk.gemPrice} 해금
+                        </button>
+                      ` : ''}
+                    `}
+                  </div>
                 </div>
               `;
             }).join('')}
@@ -1155,7 +1684,139 @@
         content.querySelectorAll('[data-skin]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const sid = btn.getAttribute('data-skin');
-            if (this.world.buyTentSkin(sid)) {
+            if (this.world.buyTentSkin(sid, false)) {
+              this.renderModalContent();
+              this.updateHUD();
+            }
+          });
+        });
+
+        content.querySelectorAll('[data-skin-gem]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sid = btn.getAttribute('data-skin-gem');
+            if (this.world.buyTentSkin(sid, true)) {
+              this.renderModalContent();
+              this.updateHUD();
+            }
+          });
+        });
+      } else {
+        // 🚛 엔드컨텐츠 #3: 드림카 & 유니모그 차고 + 실내 원목 차박 인테리어 커스텀 탭!!
+        const activeVeh = this.world.getActiveVehicleInfo();
+        content.innerHTML = `
+          <p class="helper-note">
+            🚛 <strong>[최종 엔드컨텐츠: 오프로드 캠퍼밴 & 메르세데스 유니모그 모터홈]</strong><br/>
+            캠퍼밴·디펜더·유니모그를 출고해 탑승하면 실시간 비·눈·별빛이 흐르는 <strong>[실내 원목 차박 라운지 뷰]</strong>로 들어갈 수 있으며, 6종의 하이엔드 실내 모듈을 직접 시공할 수 있습니다!
+          </p>
+
+          ${activeVeh.hasInterior ? `
+            <div style="margin-bottom:12px;">
+              <button class="btn-primary-large" id="btn-enter-cabin-now">
+                🚪 현재 출동 중인 [${escHtml(activeVeh.name)}] 실내 차박 라운지로 즉시 입장하기!
+              </button>
+            </div>
+          ` : ''}
+
+          <div class="card-list">
+            ${(window.NojiData.VEHICLES || []).map((v) => {
+              const owned = Boolean(s.ownedVehicles[v.id]);
+              const isCurrent = s.activeVehicle === v.id;
+              const canGold = (s.gold || 0) >= v.price;
+              const canGem = v.gemPrice > 0 && (s.gems || 0) >= v.gemPrice;
+              return `
+                <div class="card-item ${isCurrent ? 'ready' : ''}">
+                  <div class="card-icon">${v.icon}</div>
+                  <div class="card-main">
+                    <div class="card-title">
+                      <span class="badge-new">${escHtml(v.brand)}</span>
+                      ${escHtml(v.name)}
+                      ${isCurrent ? '<span class="badge-qty">현재 출동 중</span>' : ''}
+                    </div>
+                    <div class="card-desc">${escHtml(v.desc)}</div>
+                  </div>
+                  <div class="btn-dual-stack">
+                    ${owned ? `
+                      <button class="btn-small ${isCurrent ? 'btn-disabled' : 'btn-warm'}" data-select-veh="${v.id}" ${isCurrent ? 'disabled' : ''}>
+                        ${isCurrent ? '탑승 차량' : '🚐 출동 선택'}
+                      </button>
+                    ` : `
+                      <button class="btn-small ${canGold ? 'btn-warm' : 'btn-disabled'}" data-buy-veh="${v.id}" ${canGold ? '' : 'disabled'}>
+                        🪙 ${v.price.toLocaleString()}G
+                      </button>
+                      <button class="btn-small ${canGem ? '' : 'btn-disabled'}" data-buy-veh-gem="${v.id}" ${canGem ? '' : 'disabled'}>
+                        💎 ${v.gemPrice} 즉시출고
+                      </button>
+                    `}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <h4 class="sub-heading">🛠️ 캠퍼밴 / 유니모그 실내 원목 차박 인테리어 시공 (보유: 🪙 ${(s.gold || 0).toLocaleString()}G)</h4>
+          <div class="card-list">
+            ${(window.NojiData.INTERIOR_MODULES || []).map((mod) => {
+              const installed = Boolean(s.interiorModules[mod.id]);
+              const canBuy = !installed && (s.gold || 0) >= mod.price;
+              return `
+                <div class="card-item ${installed ? 'ready' : ''}">
+                  <div class="card-icon">${mod.icon}</div>
+                  <div class="card-main">
+                    <div class="card-title">
+                      ${escHtml(mod.name)}
+                      ${installed ? '<span class="badge-new">시공 완료!</span>' : ''}
+                    </div>
+                    <div class="card-desc">${escHtml(mod.desc)}</div>
+                  </div>
+                  <button class="btn-small ${installed ? 'btn-disabled' : (canBuy ? 'btn-warm' : 'btn-disabled')}" data-buy-mod="${mod.id}" ${installed || !canBuy ? 'disabled' : ''}>
+                    ${installed ? '설치됨' : `🪙 ${mod.price.toLocaleString()}G 시공`}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+
+        content.querySelector('#btn-enter-cabin-now')?.addEventListener('click', () => {
+          this.closeModal();
+          this.world.enterCamperInterior();
+          this.updateHUD();
+        });
+
+        content.querySelectorAll('[data-select-veh]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const vid = btn.getAttribute('data-select-veh');
+            if (this.world.selectVehicle(vid)) {
+              this.renderModalContent();
+              this.updateHUD();
+            }
+          });
+        });
+
+        content.querySelectorAll('[data-buy-veh]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const vid = btn.getAttribute('data-buy-veh');
+            if (this.world.buyVehicle(vid, false)) {
+              this.renderModalContent();
+              this.updateHUD();
+            }
+          });
+        });
+
+        content.querySelectorAll('[data-buy-veh-gem]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const vid = btn.getAttribute('data-buy-veh-gem');
+            if (this.world.buyVehicle(vid, true)) {
+              this.renderModalContent();
+              this.updateHUD();
+            }
+          });
+        });
+
+        content.querySelectorAll('[data-buy-mod]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const mid = btn.getAttribute('data-buy-mod');
+            if (this.world.buyInteriorModule(mid)) {
               this.renderModalContent();
               this.updateHUD();
             }
@@ -1448,8 +2109,8 @@
           const val = input.value.trim();
           if (!val) return;
           this.world.addJournal(val);
-          this.world.state.serenityPoints += 3;
-          this.showToast('📓 캠핑 일기장에 소중한 한 줄을 기록했습니다 (+3 평온 포인트)');
+          this.world.gainXp(6);
+          this.showToast('📓 캠핑 일기장에 소중한 한 줄을 기록했습니다 (+6 XP)');
           input.value = '';
           this.renderModalContent();
           this.updateHUD();
@@ -1592,8 +2253,12 @@
           `).join('')}
         </div>
 
-        <h4 class="sub-heading">🎸 감성 캠핑 액티비티 & 보물 레이더</h4>
+        <h4 class="sub-heading">🎸 감성 캠핑 액티비티 · 별자리 · 보물 레이더</h4>
         <div class="action-grid">
+          <button class="btn-action-card" id="btn-open-stars">
+            <strong>🌌 밤하늘 별자리 관측 돔 열기</strong>
+            <span>맑은 밤하늘에서 계절별 별자리와 유성우를 관측해 도감 보석과 골드를 획득합니다!</span>
+          </button>
           <button class="btn-action-card" id="btn-play-guitar">
             <strong>🎸 마틴 백패커 통기타 코드 연주하기</strong>
             <span>모닥불 앞에서 어쿠스틱 기타를 연주해 평온·서연 호감도를 높이고 반딧불이를 부릅니다!</span>
@@ -1602,7 +2267,7 @@
             <strong>📡 마인랩 금속탐지기 ${this.world.detectorOn ? 'ON (스캔 중!)' : 'OFF'}</strong>
             <span>${hasDet
               ? (read.active ? `현재 탐지 거리: 약 ${read.meters}m (${read.dirLabel}) — 걸어가면 비프음이 빨라집니다!` : '신호 대기 중')
-              : '🔒 [⛺ 기어·스킨] 상점에서 36P로 구매하면 RTX 5090·금반지·지갑을 정밀 추적합니다!'}</span>
+              : '🔒 [⛺ 기어·차고] 상점에서 980G로 구매하면 RTX 5090·금반지·지갑을 정밀 추적합니다!'}</span>
           </button>
           <button class="btn-action-card" id="btn-walk-vista">
             <strong>🏞️ 현재 노지의 [절경 전망대]로 산책 출발하기</strong>
@@ -1618,6 +2283,10 @@
           this.renderModalContent();
           this.updateHUD();
         });
+      });
+
+      el.querySelector('#btn-open-stars')?.addEventListener('click', () => {
+        this.openStargazingModal();
       });
 
       el.querySelector('#btn-play-guitar')?.addEventListener('click', () => {
@@ -1702,11 +2371,11 @@
         <div class="action-grid" style="margin-top:16px;">
           <button class="btn-action-card" id="btn-ufo-ramen" style="border-color:#38d9a9;background:rgba(56,217,169,0.16);">
             <strong>🍜 뜨끈한 티탄코펠 노지 라면 끓여 대접하기 ${(inv.ramen_pack || 0) > 0 ? `(보유 ${inv.ramen_pack})` : '(모닥불 온기로 대체 가능)'}</strong>
-            <span>보답 선물: [반중력 플라즈마 오브 랜턴] + [제타 성운 UFO 텐트 스킨] + [+85P]!</span>
+            <span>보답 선물: [반중력 플라즈마 오브 랜턴] + [제타 성운 홀로그램 스킨] + [+500G · +40💎]!</span>
           </button>
           <button class="btn-action-card" id="btn-ufo-smore">
             <strong>🍡 모닥불 골든 마시멜로 스모어 & 장작불 온기 나눠주기</strong>
-            <span>보답 선물: [반중력 플라즈마 오브 랜턴] + [제타 성운 UFO 텐트 스킨] + 후레쉬 완충!</span>
+            <span>보답 선물: [반중력 플라즈마 오브 랜턴] + [제타 성운 홀로그램 스킨] + 후레쉬 완충!</span>
           </button>
         </div>
       `;
@@ -1763,17 +2432,19 @@
     _renderSettingsModal(el) {
       el.innerHTML = `
         <div class="section-box">
-          <h4>🎮 조작 방법 & 신규 컨텐츠 가이드</h4>
+          <h4>🎮 상용화 에디션 핵심 가이드</h4>
           <ul class="guide-list">
-            <li><strong>모바일 터치</strong>: <strong>왼쪽 절반 화면</strong> 어디든 엄지를 대면 그 자리가 조이스틱 시작점! <strong>오른쪽 절반 화면</strong> 어디든 누르면 액션!</li>
-            <li><strong>절경 전망대 & 사진첩</strong>: 각 맵의 <code>📸 전망대</code>에서 실시간 풍경을 감상하고 35mm 필름 사진을 찍어 <code>📖 일지·사진 [6]</code>에 간직하세요!</li>
-            <li><strong>RTX 5090 · 금반지 · 돈지갑 & 외계인</strong>: <code>📻 라디오·탐지 [8]</code> 또는 반려견 <strong>초코</strong>와 함께 숨겨진 초희귀 분실물과 심야 UFO 외계인을 만나보세요!</li>
+            <li><strong>모바일 터치</strong>: <strong>왼쪽 절반 화면</strong> 엄지 터치 위치가 다이나믹 조이스틱 원점! <strong>오른쪽 절반 화면</strong> 어디든 터치하면 액션!</li>
+            <li><strong>경제 & 개라지 추첨</strong>: 단순 방치 대신 <code>📋 의뢰·정산 [4]</code>과 물고기·미식 요리 납품으로 골드(🪙)와 보석(💎)을 모아 일본·글로벌 매니악 기어와 추첨 드랍에 도전하세요!</li>
+            <li><strong>엔드컨텐츠 & 5막 로맨스</strong>: <strong>유니모그 U5023 모터홈</strong> 실내 원목 차박 뷰와 한서연과의 <strong>5막 드라마틱 스토리·수제 반지함 프러포즈</strong>를 경험해보세요!</li>
           </ul>
         </div>
 
         <div class="section-box">
-          <h4>🌅 시간대 & 스페셜 컨텐츠 즉시 체험</h4>
+          <h4>🧪 출시 밸런스 QA & 하이라이트 컨텐츠 즉시 체험</h4>
           <div class="settings-btn-row">
+            <button class="btn-small btn-warm" id="btn-qa-fund">🪙 QA 테스트 자금 보급 (+10,000G · +1,000💎)</button>
+            <button class="btn-small btn-warm" id="btn-test-unimog">🚛 유니모그 모터홈 & 실내 차박 체험</button>
             <button class="btn-small btn-warm" id="btn-test-vista">🏞️ 절경 전망대 즉시 감상</button>
             <button class="btn-small btn-warm" id="btn-test-rtx">🖥️ RTX 5090 발견 체험</button>
             <button class="btn-small btn-warm" id="btn-test-ring">💍 금반지·돈지갑 발견 체험</button>
@@ -1802,6 +2473,27 @@
           </div>
         </div>
       `;
+
+      el.querySelector('#btn-qa-fund')?.addEventListener('click', () => {
+        this.world.addGold(10000);
+        this.world.addGems(1000);
+        this.world.addItem('birch_log', 2);
+        this.world.save();
+        this.showToast('🧪 QA 테스트 보급 완료! (+10,000G · +1,000💎 · 자작나무 원목 +2)');
+        this.renderModalContent();
+        this.updateHUD();
+      });
+      el.querySelector('#btn-test-unimog')?.addEventListener('click', () => {
+        this.world.state.ownedVehicles.unimog_u5023 = true;
+        this.world.state.activeVehicle = 'unimog_u5023';
+        this.world.state.interiorModules.walnut_bed = true;
+        this.world.state.interiorModules.cubic_stove = true;
+        this.world.state.interiorModules.espresso_galley = true;
+        this.world.state.interiorModules.brass_cabin_lamp = true;
+        this.closeModal();
+        this.world.enterCamperInterior();
+        this.updateHUD();
+      });
 
       el.querySelector('#btn-test-vista')?.addEventListener('click', () => {
         this.closeModal();

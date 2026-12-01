@@ -1,6 +1,7 @@
 // ============================================================================
-// 솔바람 노지 (Pinewind Wild Camp) - High-Detail 1.5px Close-Up 2.5D Renderer
-// 세밀한 1.5px 도트 지형 디더링 · 0.75배 캐릭터 비례 · 새벽녘 물안개 · 모바일 액션 리플
+// 솔바람 노지 (Pinewind Wild Camp) - Diablo-Style 2.5D Isometric Realistic Renderer
+// 2:1 아이소메트릭 지형 입체 릴리프 · 1.5px 세밀 디더링 · 키아로스쿠로 대기 비네팅 ·
+// 새벽녘 물안개 · 야간 칠흑 후레쉬 콘 라이트맵 · 아이소메트릭 배치 그리드
 // ============================================================================
 (function () {
   'use strict';
@@ -141,17 +142,17 @@
 
       if (spot.id !== 'daegwallyeong_snow') {
         if (season === '봄') {
-          cGrass = mixRgb(cGrass, [91, 135, 68], 0.35);
-          cGrassAlt = mixRgb(cGrassAlt, [74, 115, 55], 0.35);
-          cGrassHi = mixRgb(cGrassHi, [132, 184, 96], 0.40);
+          cGrass = mixRgb(cGrass, [64, 92, 48], 0.28);
+          cGrassAlt = mixRgb(cGrassAlt, [46, 68, 35], 0.28);
+          cGrassHi = mixRgb(cGrassHi, [92, 128, 66], 0.30);
         } else if (season === '가을') {
-          cGrass = mixRgb(cGrass, [112, 101, 56], 0.42);
-          cGrassAlt = mixRgb(cGrassAlt, [92, 82, 45], 0.42);
-          cGrassHi = mixRgb(cGrassHi, [158, 134, 68], 0.42);
+          cGrass = mixRgb(cGrass, [86, 74, 40], 0.38);
+          cGrassAlt = mixRgb(cGrassAlt, [64, 54, 30], 0.38);
+          cGrassHi = mixRgb(cGrassHi, [118, 98, 50], 0.38);
         } else if (season === '겨울') {
-          cGrass = mixRgb(cGrass, [196, 210, 218], 0.72);
-          cGrassAlt = mixRgb(cGrassAlt, [176, 192, 202], 0.72);
-          cGrassHi = [232, 242, 247];
+          cGrass = mixRgb(cGrass, [172, 186, 196], 0.68);
+          cGrassAlt = mixRgb(cGrassAlt, [146, 160, 172], 0.68);
+          cGrassHi = [212, 224, 232];
         }
       }
 
@@ -160,6 +161,7 @@
       const pGrassHi = packAbgr(cGrassHi);
       const pDirt = packAbgr(cDirt);
       const pDirtDark = packAbgr(cDirtDark);
+      const pDirtBevel = packAbgr(mixRgb(cDirt, [168, 148, 118], 0.14));
       const pSand = packAbgr(cSand);
       const pSandShade = packAbgr(cSandShade);
       const pPebble = packAbgr(cPebble);
@@ -190,6 +192,8 @@
             const wf = world.getWaterFactor(wx, wy);
             const n1 = Math.sin(wx * 0.018 + wy * 0.014) * 0.5 + Math.cos(wx * 0.011 - wy * 0.021) * 0.5;
             const nFine = Math.sin(wx * 0.085 - wy * 0.075) * 0.22;
+            // 2:1 아이소메트릭 사선 지면 결 (디아블로식 미세 석재·토양 입체 릴리프)
+            const isoFacet = (((gx + gy * 2) % 18 === 0) || (((gx - gy * 2) % 18 + 18) % 18 === 0));
 
             let pix = pGrass;
             if (wf > 0.56 + dither * 0.10) {
@@ -207,15 +211,17 @@
             } else {
               const dxC = wx - cc.x;
               const dyC = wy - cc.y;
-              const dCamp = Math.sqrt(dxC * dxC + dyC * dyC);
-              const dirtR = 225 + n1 * 32;
+              // 2:1 아이소메트릭 마름모 비율로 박지 다짐토 영역 형성!
+              const dCamp = Math.hypot(dxC * 0.86, dyC * 1.18);
+              const dirtR = 235 + n1 * 28;
               if (dCamp < dirtR) {
-                const tDirt = (dCamp - 115) / 115 + dither * 0.42;
-                if (tDirt < 0.25) pix = (nFine + dither * 0.4 > 0.08) ? pDirtDark : pDirt;
+                const tDirt = (dCamp - 120) / 118 + dither * 0.42;
+                if (isoFacet && dither > 0.1) pix = pDirtDark;
+                else if (tDirt < 0.25) pix = (nFine + dither * 0.4 > 0.12) ? pDirtBevel : pDirtDark;
                 else if (tDirt < 0.72) pix = pDirt;
                 else pix = pGrassAlt;
               } else {
-                const vGrass = n1 + nFine + dither * 0.55;
+                const vGrass = n1 + nFine + dither * 0.55 - (isoFacet ? 0.10 : 0);
                 if (vGrass > 0.36) pix = pGrassHi;
                 else if (vGrass > -0.08) pix = pGrass;
                 else pix = pGrassAlt;
@@ -385,10 +391,25 @@
       // 10) 야간 칠흑 어둠 & 오라이트 후레쉬 콘 & 랜턴/화로 조명 패스
       this._drawLightingPass(ctx, world);
 
-      // 11) 비·눈·단풍잎·꽃잎 날씨 연출 + 모바일 우측 터치 액션 리플
+      // 11) 디아블로풍 다크 키아로스쿠로 대기 비네팅 + 날씨 연출 + 모바일 우측 터치 액션 리플
+      this._drawAtmosphericVignette(ctx);
       this._drawWeatherScreenOverlay(ctx);
       this._drawTouchPulses(ctx);
 
+      ctx.restore();
+    }
+
+    _drawAtmosphericVignette(ctx) {
+      const cx = this.width * 0.5;
+      const cy = this.height * 0.5;
+      const maxR = Math.hypot(cx, cy);
+      const grad = ctx.createRadialGradient(cx, cy, maxR * 0.42, cx, cy, maxR * 1.02);
+      grad.addColorStop(0, 'rgba(6, 8, 10, 0)');
+      grad.addColorStop(0.72, 'rgba(6, 8, 10, 0.16)');
+      grad.addColorStop(1, 'rgba(4, 6, 9, 0.44)');
+      ctx.save();
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, this.width, this.height);
       ctx.restore();
     }
 
@@ -680,51 +701,55 @@
     _drawRealTarp(ctx, world, g, info) {
       const p = world.state.player;
       const under = Math.hypot(p.x - g.x, p.y - g.y) < info.coverRadius * 0.9;
-      const alpha = under ? 0.42 : 0.90;
-      const w = info.id === 'recta_tarp' ? 292 : 246;
-      const roofY = -124;
+      const alpha = under ? 0.38 : 0.90;
+      const w = info.id === 'recta_tarp' ? 286 : 238;
+      const roofY = -126;
 
       ctx.save();
       ctx.translate(Math.round(g.x), Math.round(g.y));
 
-      // 레드 케블라 가이라인 & 알루미늄 스토퍼 & V펙
-      ctx.strokeStyle = 'rgba(220, 65, 55, 0.76)';
-      ctx.lineWidth = 1.5;
+      // 아이소메트릭 다이아몬드 가이라인 & 단조 펙
+      ctx.strokeStyle = 'rgba(205, 62, 50, 0.72)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(-w * 0.5, roofY + 10); ctx.lineTo(-w * 0.64, 18);
-      ctx.moveTo(w * 0.5, roofY + 10); ctx.lineTo(w * 0.64, 18);
+      ctx.moveTo(-w * 0.52, roofY + 26); ctx.lineTo(-w * 0.66, 20);
+      ctx.moveTo(w * 0.52, roofY + 26); ctx.lineTo(w * 0.66, 20);
+      ctx.moveTo(0, roofY - 12); ctx.lineTo(0, 26);
       ctx.stroke();
 
-      // 타프 메인 폴대 (노르디스크 우드폴 vs 힐레베르그 레드폴)
-      const poleCol = info.id === 'recta_tarp' ? '#8c6239' : '#b02a2a';
+      const poleCol = info.id === 'recta_tarp' ? '#6e5233' : '#9c2626';
       ctx.fillStyle = poleCol;
-      ctx.fillRect(Math.round(-w * 0.49), roofY, 4.5, -roofY + 14);
-      ctx.fillRect(Math.round(w * 0.49 - 4.5), roofY, 4.5, -roofY + 14);
+      ctx.fillRect(Math.round(-w * 0.48), roofY + 14, 4, -roofY);
+      ctx.fillRect(Math.round(w * 0.48 - 4), roofY + 14, 4, -roofY);
 
       ctx.globalAlpha = alpha;
+      // 좌측 밝은 경사면 vs 우측 그늘 경사면 (2:1 아이소메트릭 지붕)
       ctx.fillStyle = info.color;
       ctx.beginPath();
-      if (info.id === 'recta_tarp') {
-        ctx.moveTo(-w * 0.52, roofY);
-        ctx.lineTo(w * 0.52, roofY);
-        ctx.lineTo(w * 0.58, roofY + 74);
-        ctx.lineTo(-w * 0.58, roofY + 74);
-      } else {
-        ctx.moveTo(-w * 0.5, roofY + 6);
-        ctx.quadraticCurveTo(0, roofY - 16, w * 0.5, roofY + 6);
-        ctx.lineTo(w * 0.58, roofY + 58);
-        ctx.quadraticCurveTo(0, roofY + 72, -w * 0.58, roofY + 58);
-      }
+      ctx.moveTo(0, roofY - 14);
+      ctx.lineTo(-w * 0.56, roofY + 30);
+      ctx.lineTo(0, roofY + 72);
+      ctx.lineTo(w * 0.56, roofY + 30);
       ctx.closePath();
       ctx.fill();
 
-      // 리지라인 중앙 보강 웨빙 & 황동 아일렛 디테일
-      ctx.strokeStyle = 'rgba(24, 22, 18, 0.34)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      // 우측 슬로프 그림자 패스
+      ctx.fillStyle = 'rgba(10, 12, 14, 0.24)';
       ctx.beginPath();
-      ctx.moveTo(-w * 0.51, roofY + 3);
-      ctx.lineTo(w * 0.51, roofY + 3);
+      ctx.moveTo(0, roofY - 14);
+      ctx.lineTo(0, roofY + 72);
+      ctx.lineTo(w * 0.56, roofY + 30);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(18, 18, 16, 0.48)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.56, roofY + 30);
+      ctx.lineTo(0, roofY - 14);
+      ctx.lineTo(w * 0.56, roofY + 30);
+      ctx.lineTo(0, roofY + 72);
+      ctx.closePath();
       ctx.stroke();
       ctx.restore();
     }
@@ -767,12 +792,32 @@
       ctx.save();
       ctx.translate(Math.round(pl.x), Math.round(pl.y));
 
-      const r = info.category === 'tarp' ? info.coverRadius * 0.88 : info.radius + 10;
-      ctx.fillStyle = valid ? 'rgba(144, 238, 144, 0.22)' : 'rgba(255, 99, 99, 0.28)';
-      ctx.strokeStyle = valid ? 'rgba(175, 255, 175, 0.88)' : 'rgba(255, 120, 120, 0.92)';
+      // 디아블로 2:1 아이소메트릭 마름모 배치 격자 렌더링!
+      const r = info.category === 'tarp' ? info.coverRadius * 0.85 : info.radius + 14;
+      const isoW = r * 1.15;
+      const isoH = r * 0.58;
+
+      ctx.strokeStyle = valid ? 'rgba(218, 178, 92, 0.35)' : 'rgba(255, 92, 92, 0.35)';
+      ctx.lineWidth = 1;
+      for (let g = -2; g <= 2; g++) {
+        const off = g * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(-isoW + off * isoW, off * isoH);
+        ctx.lineTo(off * isoW, -isoH + off * isoH);
+        ctx.moveTo(off * isoW, -isoH + off * isoH);
+        ctx.lineTo(isoW + off * isoW, off * isoH);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = valid ? 'rgba(139, 201, 138, 0.22)' : 'rgba(255, 82, 82, 0.28)';
+      ctx.strokeStyle = valid ? 'rgba(232, 192, 104, 0.92)' : 'rgba(255, 110, 110, 0.94)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(0, 5, r, r * 0.52, 0, 0, Math.PI * 2);
+      ctx.moveTo(0, -isoH + 4);
+      ctx.lineTo(isoW, 4);
+      ctx.lineTo(0, isoH + 4);
+      ctx.lineTo(-isoW, 4);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -782,8 +827,8 @@
       ctx.fillText(info.icon, 0, -14);
 
       ctx.font = 'bold 13px "Pretendard", sans-serif';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(valid ? '터치/클릭하여 피칭 (취소 가능)' : '설치 불가 위치', 0, -40);
+      ctx.fillStyle = '#fff3d6';
+      ctx.fillText(valid ? '아이소메트릭 피칭 위치 확정 (터치/클릭)' : '설치 불가 지형', 0, -40);
       ctx.restore();
     }
 
@@ -1150,15 +1195,18 @@
 
       ctx.save();
       ctx.translate(indX, indY);
-      ctx.fillStyle = world.threat.type === 'bear' ? 'rgba(255, 65, 65, 0.94)' : 'rgba(232, 176, 84, 0.90)';
+      ctx.fillStyle = world.threat.type === 'bear' ? 'rgba(185, 38, 38, 0.95)' : 'rgba(205, 148, 56, 0.92)';
       ctx.beginPath();
-      ctx.roundRect(-50, -14, 100, 26, 13);
+      ctx.roundRect(-56, -14, 112, 26, 13);
       ctx.fill();
       ctx.font = 'bold 12px "Pretendard", sans-serif';
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🚙 지프 ${Math.round(d / 28)}m`, 0, -1);
+      const vLabel = world.state.activeVehicle === 'unimog_u5023' ? '🚛 유니모그'
+        : (world.state.activeVehicle === 'defender_110' ? '🚙 디펜더'
+          : (world.state.activeVehicle === 'vw_t1' ? '🚐 캠퍼밴' : '🚙 지프'));
+      ctx.fillText(`${vLabel} ${Math.round(d / 28)}m`, 0, -1);
       ctx.restore();
     }
 
