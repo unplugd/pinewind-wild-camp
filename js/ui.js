@@ -3016,11 +3016,10 @@
               const spotName = spotInfo ? spotInfo.name : '노지 박지';
               const vehInfo = (window.NojiData.VEHICLES || []).find((v) => v.id === pr.activeVehicle);
               const vehShort = vehInfo ? vehInfo.name.split('(')[0].trim() : '지프 체로키';
-              const diffSpot = pr.spotId && pr.spotId !== this.world.state.currentSpot;
               return `
                 <div class="mp-peer-pill">
                   <span>🟢 <strong>${escHtml(pr.nick)}</strong> · 🚙 ${escHtml(vehShort)} · 📍 ${escHtml(spotName)}${pr.offroad?.active ? ' · ⛰️오프로드 주행중!' : ''}</span>
-                  ${diffSpot ? `<button type="button" class="btn-small btn-warm" data-sync-spot="${escHtml(pr.spotId)}" data-sync-nick="${escHtml(pr.nick)}">📍 합류 이동</button>` : ''}
+                  <button type="button" class="btn-small btn-warm" data-tp-peer="${escHtml(pr.id)}">📍 옆으로 합류 [T]</button>
                 </div>
               `;
             }).join('')}
@@ -3050,6 +3049,10 @@
               ${peersHtml}
             </div>
             <div class="action-grid" style="margin-top:12px;">
+              <button type="button" class="btn-action-card" id="btn-mp-tp-beside" style="border-color:#74c0fc;background:rgba(51,154,240,0.16);">
+                <strong>📍 친구 바로 옆(한 화면)으로 순간 합류하기 [T]</strong>
+                <span>서로 멀리 떨어졌을 때 즉시 친구 캐릭터 바로 옆자리 한 화면으로 모입니다!</span>
+              </button>
               <button type="button" class="btn-action-card" id="btn-mp-coop-offroad" style="border-color:#ffd43b;background:rgba(219,163,73,0.16);">
                 <strong>⛰️ 친구와 같은 3.0km 랜덤 오프로드 동반 출발!!</strong>
                 <span>동일한 랜덤 시드 코스를 함께 달리며 진흙탕 검정 [뉴SM5]를 뒤에서 같이 밀어 구출합니다!</span>
@@ -3187,13 +3190,18 @@
         }
       });
 
-      el.querySelectorAll('[data-sync-spot]').forEach((btn) => {
+      el.querySelectorAll('[data-tp-peer]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const sp = btn.getAttribute('data-sync-spot');
-          const fn = btn.getAttribute('data-sync-nick');
-          mp.syncSpotWithPeer(sp, fn);
+          const pid = btn.getAttribute('data-tp-peer');
+          const pr = mp.getPeerList().find((x) => x.id === pid) || mp.getPeerList()[0];
+          if (pr) mp.teleportNextToPeer(pr, false);
           this.closeModal();
         });
+      });
+
+      el.querySelector('#btn-mp-tp-beside')?.addEventListener('click', () => {
+        this.closeModal();
+        mp.teleportToFirstPeer();
       });
 
       el.querySelector('#btn-mp-coop-offroad')?.addEventListener('click', () => {

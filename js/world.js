@@ -68,6 +68,7 @@
       this.vistaState = { active: false };
       this.interiorState = { active: false };
       this.offroadState = { active: false };
+      this.mpSharedLayout = null;
       this.heartEventState = { active: false, chapterData: null };
       this.treasureSpot = null;
       this.pendingTreasure = null;
@@ -481,6 +482,7 @@
       this.vistaState.active = false;
       this.interiorState.active = false;
       this.offroadState = { active: false };
+      this.mpSharedLayout = null;
       this.heartEventState = { active: false, chapterData: null };
       this.icuState.active = false;
       this.policeStationState = { active: false, cause: 'axe_nuisance' };
@@ -497,9 +499,51 @@
     }
 
     getPlacedGearList() {
+      if (this.mpSharedLayout && Array.isArray(this.mpSharedLayout)) {
+        return this.mpSharedLayout;
+      }
       const id = this.state.currentSpotId;
       if (!this.state.spotLayouts[id]) this.state.spotLayouts[id] = [];
       return this.state.spotLayouts[id];
+    }
+
+    // 멀티플레이 접속 시 방장(또는 상대방)의 노지·시간·날씨·설치된 텐트/모닥불을 한 화면에 완벽 동기화!
+    applyMultiplayerCampSync(sync, isHostSelf = false) {
+      if (!sync || typeof sync !== 'object') return;
+      const targetSpot = sync.spotId;
+      if (targetSpot && targetSpot !== this.state.currentSpotId) {
+        const valid = (window.NojiData.SPOTS || []).some((s) => s.id === targetSpot);
+        if (valid) {
+          this.state.currentSpotId = targetSpot;
+          if (!this.state.unlockedSpots.includes(targetSpot)) {
+            this.state.unlockedSpots.push(targetSpot);
+          }
+          this.interiorState.active = false;
+          this.vistaState.active = false;
+          this.buildSpotWorld(targetSpot);
+          if (window.NojiRenderer) {
+            window.NojiRenderer.groundCacheKey = '';
+          }
+        }
+      }
+      if (typeof sync.timeOfDay === 'number') {
+        this.state.timeOfDay = sync.timeOfDay;
+      }
+      if (sync.weather) {
+        this.state.weather = sync.weather;
+      }
+      if (typeof sync.seasonIndex === 'number') {
+        this.state.seasonIndex = sync.seasonIndex;
+      }
+      if (Array.isArray(sync.placedGear)) {
+        const cloned = JSON.parse(JSON.stringify(sync.placedGear));
+        if (isHostSelf) {
+          this.state.spotLayouts[this.state.currentSpotId] = cloned;
+          this.mpSharedLayout = null;
+        } else {
+          this.mpSharedLayout = cloned;
+        }
+      }
     }
 
     getWaterFactor(x, y) {
@@ -3009,6 +3053,9 @@
         window.NojiAudio.playSfx('fireLight');
         this.spawnFloatingText(placed.x, placed.y - 52, `🔥 ${item.name} 투입 (${Math.round(placed.fuel)}%)`, '#ffc278');
       }
+      if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        window.NojiMultiplayer.broadcastCampSync(false);
+      }
     }
 
     interactPlacedGear(uid) {
@@ -3585,6 +3632,9 @@
       const shortName = info ? info.name.split('(')[0].trim() : '장비';
       this.spawnFloatingText(placed.x, placed.y - 52, `🔄 ${shortName}: ${label}`, '#ffe066');
       this.notify(`🔄 [${shortName}] 방향을 [${label}](으)로 회전했습니다!`);
+      if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        window.NojiMultiplayer.broadcastCampSync(false);
+      }
       this.save();
       return true;
     }
@@ -3701,6 +3751,9 @@
       this.placement.active = false;
       window.NojiAudio.playSfx('place');
       this.spawnFloatingText(x, y - 48, `${gInfo.icon} ${gInfo.name.split('(')[0].trim()} 피칭! (${this.getRotLabel(entry.rot)})`, '#d7f7b5');
+      if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        window.NojiMultiplayer.broadcastCampSync(false);
+      }
       return true;
     }
 
@@ -3721,6 +3774,9 @@
       }
       window.NojiAudio.playSfx('pickup');
       this.notify(`🎒 [${info ? info.name : '장비'}]을(를) 접어 수납했습니다.`);
+      if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        window.NojiMultiplayer.broadcastCampSync(false);
+      }
       return true;
     }
 
@@ -3793,6 +3849,9 @@
       }
 
       window.NojiAudio.playSfx('discover');
+      if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        window.NojiMultiplayer.broadcastCampSync(true);
+      }
       this.save();
       return true;
     }

@@ -216,6 +216,16 @@
         return;
       }
 
+      if (e.code === 'KeyT') {
+        if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+          audio.init();
+          if (ui.activeModal) ui.closeModal();
+          window.NojiMultiplayer.teleportToFirstPeer();
+          ui.updateHUD();
+        }
+        return;
+      }
+
       const modalHotkeys = {
         Digit1: 'bag',
         Digit2: 'cook',
@@ -744,12 +754,13 @@
       const dt = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
 
+      if (window.NojiMultiplayer) {
+        window.NojiMultiplayer.update(dt);
+      }
+
       if (!window.NojiTitleScene || !window.NojiTitleScene.active) {
         world.update(dt);
         renderer.render(world, dt);
-        if (window.NojiMultiplayer) {
-          window.NojiMultiplayer.update(dt);
-        }
 
         hudTimer += dt;
         if (hudTimer >= 0.2) {

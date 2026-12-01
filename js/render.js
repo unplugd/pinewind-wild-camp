@@ -323,6 +323,22 @@
       let targetCamX = p.inJeep && world.jeep ? world.jeep.x : p.x;
       let targetCamY = (p.inJeep && world.jeep ? world.jeep.y : p.y) - 34;
 
+      // 멀티플레이 연결 시 두 친구가 캠프 주변에 함께 있으면 두 사람이 한 화면에 같이 예쁘게 잡히도록 공동 카메라 프레이밍!
+      if (!this.zenMode && !p.inJeep && window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        const sameSpotPeer = window.NojiMultiplayer.getPeerList().find(
+          (pr) => !pr.spotId || pr.spotId === world.state.currentSpotId
+        );
+        if (sameSpotPeer) {
+          const prx = typeof sameSpotPeer.renderX === 'number' ? sameSpotPeer.renderX : sameSpotPeer.x;
+          const pry = typeof sameSpotPeer.renderY === 'number' ? sameSpotPeer.renderY : sameSpotPeer.y;
+          const distPeer = Math.hypot(prx - p.x, pry - p.y);
+          if (distPeer < 560) {
+            targetCamX = p.x * 0.64 + prx * 0.36;
+            targetCamY = (p.y * 0.64 + pry * 0.36) - 34;
+          }
+        }
+      }
+
       if (this.zenMode) {
         const fire = world.getPlacedGearList().find((g) => world.getGearInfo(g.gearId)?.category === 'fire' && g.lit);
         const cx = fire ? (fire.x * 0.6 + p.x * 0.4) : p.x;
@@ -391,12 +407,59 @@
       // 10) 야간 칠흑 어둠 & 오라이트 후레쉬 콘 & 랜턴/화로 조명 패스
       this._drawLightingPass(ctx, world);
 
-      // 11) 디아블로풍 다크 키아로스쿠로 대기 비네팅 + 날씨 연출 + 모바일 우측 터치 액션 리플
+      // 11) 디아블로풍 다크 키아로스쿠로 대기 비네팅 + 날씨 연출 + 모바일 우측 터치 액션 리플 + 멀티 친구 방향 레이더
       this._drawAtmosphericVignette(ctx);
       this._drawWeatherScreenOverlay(ctx);
       this._drawTouchPulses(ctx);
+      this._drawMultiplayerRadar(ctx, world);
 
       ctx.restore();
+    }
+
+    _drawMultiplayerRadar(ctx, world) {
+      if (this.zenMode || !window.NojiMultiplayer || !window.NojiMultiplayer.isConnected()) return;
+      const peers = window.NojiMultiplayer.getPeerList();
+      peers.forEach((pr) => {
+        if (pr.spotId && pr.spotId !== world.state.currentSpotId) return;
+        const rx = typeof pr.renderX === 'number' ? pr.renderX : (pr.x || 1525);
+        const ry = typeof pr.renderY === 'number' ? pr.renderY : (pr.y || 990);
+        const scr = this.worldToScreen(rx, ry - 44);
+        const padX = 88;
+        const padY = 82;
+        if (scr.x >= 28 && scr.x <= this.width - 28 && scr.y >= 58 && scr.y <= this.height - 68) {
+          return; // 이미 한 화면 안에 잘 보이고 있음!
+        }
+
+        const cx = this.width * 0.5;
+        const cy = this.height * 0.5;
+        const ang = Math.atan2(scr.y - cy, scr.x - cx);
+        const bx = Math.max(padX, Math.min(this.width - padX, scr.x));
+        const by = Math.max(padY, Math.min(this.height - padY, scr.y));
+        const distM = Math.max(1, Math.round(Math.hypot(rx - world.state.player.x, ry - world.state.player.y) * 0.08));
+        const arrow = Math.abs(Math.cos(ang)) > Math.abs(Math.sin(ang))
+          ? (Math.cos(ang) > 0 ? '▶' : '◀')
+          : (Math.sin(ang) > 0 ? '▼' : '▲');
+        const label = `👥 ${pr.nick} (${distM}m ${arrow}) [T 합류]`;
+
+        ctx.save();
+        ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+        const bw = Math.min(220, label.length * 9.2 + 20);
+        ctx.fillStyle = 'rgba(12, 22, 36, 0.92)';
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(bx - bw / 2, by - 13, bw, 26, 13);
+        } else {
+          ctx.rect(bx - bw / 2, by - 13, bw, 26);
+        }
+        ctx.fill();
+        ctx.strokeStyle = '#74c0fc';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#e7f5ff';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, bx, by + 4);
+        ctx.restore();
+      });
     }
 
     _drawAtmosphericVignette(ctx) {
@@ -700,9 +763,10 @@
 
       if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
         const peers = window.NojiMultiplayer.getPeerList();
+        const baseJeep = world.jeep || { x: 1180, y: 982 };
         peers.forEach((pr, idx) => {
-          if (!pr.spotId || pr.spotId === world.state.currentSpot) {
-            const vehY = 924 + idx * 38;
+          if (!pr.spotId || pr.spotId === world.state.currentSpotId) {
+            const vehY = baseJeep.y - 82 - idx * 32;
             list.push({
               y: vehY,
               draw: () => sprites.drawRemotePeerVehicle(ctx, world, pr, idx, this.time)
@@ -1271,13 +1335,14 @@
 
       if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
         const peers = window.NojiMultiplayer.getPeerList();
+        const baseJeep = world.jeep || { x: 1180, y: 982 };
         peers.forEach((pr, idx) => {
-          if (pr.spotId && pr.spotId !== world.state.currentSpot) return;
+          if (pr.spotId && pr.spotId !== world.state.currentSpotId) return;
           const rx = typeof pr.renderX === 'number' ? pr.renderX : (pr.x || 1525);
           const ry = typeof pr.renderY === 'number' ? pr.renderY : (pr.y || 990);
           if (pr.inJeep) {
-            const pvx = 1715 + idx * 140;
-            const pvy = 924 + idx * 38;
+            const pvx = baseJeep.x + 128 - idx * 120;
+            const pvy = baseJeep.y - 82 - idx * 32;
             punchLight(pvx, pvy - 20, 140, 0.92);
             warmGlows.push({ x: pvx, y: pvy - 20, r: 110, col: '255, 215, 130', a: 0.20 });
           } else if (pr.flashlightOn) {

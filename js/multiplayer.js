@@ -1,9 +1,9 @@
 // ============================================================================
-// 솔바람 노지 (Pinewind Wild Camp) - Real-Time P2P Co-op Multiplayer (WebRTC + Local Tab)
+// 솔바람 노지 (Pinewind Wild Camp) - Real-Time P2P Co-op Multiplayer (v5.5 Same-Screen Edition)
 // - 별도 유료 서버 없이 GitHub Pages 정적 호스팅에서 즉시 작동하는 WebRTC P2P (PeerJS) 멀티플레이!
-// - 4자리 방 코드 생성/입장 + 카카오톡·클립보드 1클릭 초대 링크(?room=XXXX) 자동 합류 지원!
-// - 2.5D 노지 박지 동반 캠핑(8방향 캐릭터·후레쉬·주차 차량·머리 위 실시간 말풍선 채팅)
-// - 3.0km 랜덤 오프로드 코스 시드 공유 동반 주행 & 진흙탕 [검정 뉴SM5] 함께 밀어서 구출하기!
+// - 접속 즉시 방장과 게스트가 [동일 노지 · 동일 시간/날씨 · 동일 텐트/모닥불 · 바로 옆자리 한 화면]에 합류!!
+// - 동반 카메라 프레이밍 + 화면 밖 친구 방향 레이더 + [T] 1초 옆자리 순간합류 지원!
+// - 3.0km 랜덤 오프로드 시드 코스 동반 주행 & 진흙탕 [검정 뉴SM5] 함께 밀어서 구출하기!
 // ============================================================================
 (function () {
   'use strict';
@@ -22,6 +22,7 @@
       this.nick = this._loadSavedNick();
       this.roomCode = '';
       this.isHost = false;
+      this.hasSpawnedBesidePeer = false;
       // 'disconnected' | 'connecting' | 'hosting' | 'connected'
       this.status = 'disconnected';
       this.statusDetail = '오프라인 (방 만들기 또는 친구 코드 입력)';
@@ -38,6 +39,7 @@
       this.chatLog = [];
       this.localChat = { text: '', timer: 0 };
       this.syncAccum = 0;
+      this.envSyncAccum = 0;
       this.pendingInviteCode = '';
       this.onUiRefresh = null;
     }
@@ -70,7 +72,7 @@
       this.ui = ui;
       this.audio = audio;
 
-      // URL 초대 파라미터 (?room=ABCD) 감지 시 자동 참가!
+      // URL 초대 파라미터 (?room=ABCD) 감지 시 타이틀 화면을 즉시 닫고 친구 옆 한 화면으로 자동 합류!
       try {
         if (typeof window !== 'undefined' && window.location && window.location.search) {
           const params = new URLSearchParams(window.location.search);
@@ -78,9 +80,12 @@
           if (inviteRoom.length >= 4) {
             this.pendingInviteCode = inviteRoom;
             setTimeout(() => {
+              if (window.NojiTitleScene && window.NojiTitleScene.active) {
+                window.NojiTitleScene.hide();
+              }
               this.joinRoom(inviteRoom, this.nick);
-              this.ui?.showToast(`📡 친구 초대 링크 감지! [${inviteRoom}] 노지 캠프방에 자동 연결합니다...`);
-            }, 450);
+              this.ui?.showToast(`📡 친구 초대 링크 감지! [${inviteRoom}] 박지 한 화면으로 자동 합류 중...`);
+            }, 250);
           }
         }
       } catch (_) {}
@@ -125,6 +130,88 @@
       return `https://unplugd.github.io/pinewind-wild-camp/?room=${encodeURIComponent(this.roomCode)}`;
     }
 
+    _buildCampSnapshotPayload() {
+      const s = this.world?.state;
+      const p = s?.player;
+      return {
+        spotId: s?.currentSpotId || 'hongcheon_river',
+        timeOfDay: typeof s?.timeOfDay === 'number' ? Number(s.timeOfDay.toFixed(3)) : 6.0,
+        weather: s?.weather || 'clear',
+        seasonIndex: typeof s?.seasonIndex === 'number' ? s.seasonIndex : 2,
+        placedGear: this.world ? this.world.getPlacedGearList() : [],
+        hostX: Math.round(p?.x || 1465),
+        hostY: Math.round(p?.y || 1020)
+      };
+    }
+
+    // ========================================================================
+    // 🌟 친구 바로 옆자리(한 화면 중앙!)로 내 캐릭터 & 카메라 즉시 합류
+    // ========================================================================
+    teleportNextToPeer(peer, silent = false) {
+      if (!this.world || !peer) return false;
+      if (peer.spotId && peer.spotId !== this.world.state.currentSpotId) {
+        this.world.applyMultiplayerCampSync({ spotId: peer.spotId }, this.isHost);
+      }
+
+      const p = this.world.state.player;
+      p.pose = 'stand';
+      p.seatedUid = null;
+      p.inJeep = false;
+      p.targetX = null;
+      p.targetY = null;
+      this.world.interiorState.active = false;
+      this.world.vistaState.active = false;
+
+      const baseX = typeof peer.x === 'number' ? peer.x : 1465;
+      const baseY = typeof peer.y === 'number' ? peer.y : 1020;
+
+      // 친구 우측(+56px) 또는 좌측(-56px) 평지에 나란히 서서 서로 마주보기!
+      const candidates = [
+        { x: baseX + 56, y: baseY + 8, dir: 6, facing: -1 },
+        { x: baseX - 56, y: baseY + 8, dir: 2, facing: 1 },
+        { x: baseX, y: baseY + 48, dir: 4, facing: 1 },
+        { x: 1465, y: 1020, dir: 6, facing: -1 }
+      ];
+
+      let chosen = candidates[0];
+      for (let i = 0; i < candidates.length; i++) {
+        if (this.world.isWalkable(candidates[i].x, candidates[i].y)) {
+          chosen = candidates[i];
+          break;
+        }
+      }
+
+      p.x = chosen.x;
+      p.y = chosen.y;
+      p.dir = chosen.dir;
+      p.facing = chosen.facing;
+
+      peer.renderX = baseX;
+      peer.renderY = baseY;
+
+      // 카메라를 두 사람 정중앙으로 즉시 포커싱하여 한 화면에 나란히 잡히도록 설정!
+      if (window.NojiRenderer) {
+        window.NojiRenderer.cam.x = (p.x + baseX) * 0.5;
+        window.NojiRenderer.cam.y = (p.y + baseY) * 0.5 - 34;
+      }
+
+      this._sendStateSnapshot();
+      if (!silent) {
+        this.audio?.playSfx('pickup');
+        this.ui?.showToast(`📍 친구 [${peer.nick}]님 바로 옆자리로 합류했습니다!`);
+      }
+      return true;
+    }
+
+    teleportToFirstPeer() {
+      const list = this.getPeerList();
+      if (list.length === 0) {
+        this.ui?.showToast('📡 현재 연결된 멀티플레이 친구가 없습니다. [P] 키로 방을 열거나 참가해보세요!');
+        return false;
+      }
+      return this.teleportNextToPeer(list[0], false);
+    }
+
     // ========================================================================
     // 1. 호스트 방 만들기 (4자리 코드 발급)
     // ========================================================================
@@ -135,6 +222,8 @@
       const code = (customCode || this.generateRoomCode()).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
       this.roomCode = code;
       this.isHost = true;
+      this.hasSpawnedBesidePeer = true;
+      if (this.world) this.world.mpSharedLayout = null;
       this.status = 'connecting';
       this.statusDetail = `방 [${code}] 신호 개설 중...`;
       this._openBroadcastChannel(code);
@@ -167,12 +256,10 @@
 
           peer.on('error', (err) => {
             if (err && err.type === 'unavailable-id') {
-              // 동일 코드 충돌 시 새 코드로 자동 재시도
               const retryCode = this.generateRoomCode();
               this.hostRoom(this.nick, retryCode);
               return;
             }
-            // 로컬 탭 BroadcastChannel은 계속 동작 유지
             this.status = this.peers.size > 0 ? 'connected' : 'hosting';
             this.statusDetail = `방 [${code}] 대기 중 (로컬·P2P 하이브리드 모드)`;
             this._notifyUI();
@@ -182,19 +269,19 @@
           this.statusDetail = `방 [${code}] 열림 (로컬 브릿지 모드)`;
         }
       } else {
-        // PeerJS 미로드 환경(오프라인 또는 로컬 탭/테스트)에서도 즉시 방 개설 완료
         this.status = 'hosting';
         this.statusDetail = `방 [${code}] 열림! (로컬 멀티 채널 활성화)`;
         this._pushSystemChat(`🏕️ 멀티 캠프방 [${code}]이 개설되었습니다.`);
       }
 
-      // 동일 브라우저 다른 탭에 이미 대기 중인 게스트가 있을 수 있으므로 즉시 환영 신호 발송
+      const campSnap = this._buildCampSnapshotPayload();
       this._sendRaw({
         type: 'hello',
         senderId: this.clientId,
         seq: ++this.seq,
         nick: this.nick,
-        spotId: this.world?.state?.currentSpot || 'hongcheon_river'
+        isHost: true,
+        ...campSnap
       });
 
       this._notifyUI();
@@ -215,17 +302,18 @@
       this.leaveRoom(true);
       this.roomCode = code;
       this.isHost = false;
+      this.hasSpawnedBesidePeer = false;
       this.status = 'connecting';
       this.statusDetail = `[${code}] 캠프방에 무전 연결 중...`;
       this._openBroadcastChannel(code);
 
-      // 로컬 탭 BroadcastChannel 즉시 탐색 패킷
       this._sendRaw({
         type: 'hello',
         senderId: this.clientId,
         seq: ++this.seq,
         nick: this.nick,
-        spotId: this.world?.state?.currentSpot || 'hongcheon_river'
+        isHost: false,
+        spotId: this.world?.state?.currentSpotId || 'hongcheon_river'
       });
 
       if (typeof window !== 'undefined' && typeof window.Peer === 'function') {
@@ -254,7 +342,8 @@
                 senderId: this.clientId,
                 seq: ++this.seq,
                 nick: this.nick,
-                spotId: this.world?.state?.currentSpot || 'hongcheon_river'
+                isHost: false,
+                spotId: this.world?.state?.currentSpotId || 'hongcheon_river'
               });
               this._sendStateSnapshot();
               this._notifyUI();
@@ -273,7 +362,7 @@
           });
 
           peer.on('error', (err) => {
-            if (this.peers.size > 0) return; // 이미 BroadcastChannel로 연결 성공 시 무시
+            if (this.peers.size > 0) return;
             if (err && err.type === 'peer-unavailable') {
               this.statusDetail = `⚠️ [${code}] 방을 찾을 수 없습니다. 친구가 먼저 [방 만들기]를 눌렀는지 확인하세요!`;
               this.ui?.showToast(`⚠️ [${code}] 방을 찾을 수 없습니다! 친구가 먼저 방을 열었는지 확인해주세요.`);
@@ -293,12 +382,14 @@
       conn.on('open', () => {
         this.guestConns.set(conn.peer, conn);
         this.status = 'connected';
+        const campSnap = this._buildCampSnapshotPayload();
         conn.send({
           type: 'welcome',
           senderId: this.clientId,
           seq: ++this.seq,
           nick: this.nick,
-          spotId: this.world?.state?.currentSpot || 'hongcheon_river'
+          isHost: true,
+          ...campSnap
         });
         this._sendStateSnapshot();
         this._notifyUI();
@@ -306,7 +397,6 @@
 
       conn.on('data', (pkt) => {
         this._handlePacket(pkt);
-        // 다자간(3~4인) 캠핑을 위해 다른 게스트들에게도 패킷 릴레이!
         this.guestConns.forEach((otherConn, pid) => {
           if (pid !== conn.peer && otherConn.open) {
             try { otherConn.send(pkt); } catch (_) {}
@@ -364,10 +454,14 @@
         this.bc = null;
       }
 
+      if (this.world) {
+        this.world.mpSharedLayout = null;
+      }
       this.peers.clear();
       this.lastEventSeq.clear();
       this.roomCode = '';
       this.isHost = false;
+      this.hasSpawnedBesidePeer = false;
       this.status = 'disconnected';
       this.statusDetail = '오프라인 (방 만들기 또는 친구 코드 입력)';
       if (!silent) {
@@ -377,7 +471,7 @@
     }
 
     // ========================================================================
-    // 3. 패킷 송수신 & 인게임 동기화 처리
+    // 3. 패킷 송수신 & 한 화면 즉시 동기화 처리
     // ========================================================================
     _sendRaw(pkt) {
       if (this.bc) {
@@ -406,17 +500,20 @@
       let pr = this.peers.get(senderId);
       const isNew = !pr;
       if (!pr) {
+        const myP = this.world?.state?.player;
+        const initX = (myP?.x || 1465) + 56;
+        const initY = (myP?.y || 1020) + 8;
         pr = {
           id: senderId,
           nick: nick || '친구캠퍼',
-          spotId: 'hongcheon_river',
-          x: 1525,
-          y: 990,
-          renderX: 1525,
-          renderY: 990,
+          spotId: this.world?.state?.currentSpotId || 'hongcheon_river',
+          x: initX,
+          y: initY,
+          renderX: initX,
+          renderY: initY,
           vx: 0,
           vy: 0,
-          dir: 0,
+          dir: 6,
           facing: -1,
           pose: 'stand',
           flashlightOn: false,
@@ -436,9 +533,42 @@
       pr.lastSeen = Date.now();
       if (this.status === 'hosting' || this.status === 'connecting') {
         this.status = 'connected';
-        this.statusDetail = `🟢 방 [${this.roomCode}] 멀티플레이 연결됨 (${this.peers.size + 1}명 동반 캠핑 중!)`;
+        this.statusDetail = `🟢 방 [${this.roomCode}] 연결됨 (${this.peers.size + 1}명 한 화면 동반 캠핑 중!)`;
       }
       return { peer: pr, isNew };
+    }
+
+    _onFirstPeerConnected(peer, pkt) {
+      // 타이틀 화면이 열려 있으면 즉시 닫아 캠프 화면 노출!
+      if (window.NojiTitleScene && window.NojiTitleScene.active) {
+        window.NojiTitleScene.hide();
+      }
+
+      // 게스트인 경우 방장의 노지·시간·날씨·텐트/화로 배치 동기화 후 방장 바로 옆자리(+56px)로 이동!
+      if (!this.isHost && !this.hasSpawnedBesidePeer) {
+        if (pkt && (pkt.placedGear || pkt.spotId)) {
+          this.world?.applyMultiplayerCampSync(pkt, false);
+        }
+        if (typeof pkt?.hostX === 'number') {
+          peer.x = pkt.hostX;
+          peer.y = pkt.hostY;
+          peer.renderX = pkt.hostX;
+          peer.renderY = pkt.hostY;
+        }
+        this.hasSpawnedBesidePeer = true;
+        this.teleportNextToPeer(peer, true);
+      } else if (this.isHost && this.world) {
+        // 방장도 침낭 숙면 중이었다면 일어나서 옆에 나타난 친구를 맞이!
+        const p = this.world.state.player;
+        if (p.pose === 'sleep') p.pose = 'stand';
+        p.dir = 2;
+        p.facing = 1;
+      }
+
+      // 멀티 대기 모달이 열려 있었다면 자동으로 닫아 두 사람이 한 화면에 서 있는 모습을 즉시 보여줌!
+      if (this.ui && this.ui.activeModal === 'multi') {
+        this.ui.closeModal();
+      }
     }
 
     _handlePacket(pkt) {
@@ -466,38 +596,50 @@
         if (pkt.spotId) peer.spotId = pkt.spotId;
 
         if (pkt.type === 'hello') {
+          const campSnap = this._buildCampSnapshotPayload();
           this._sendRaw({
             type: 'welcome',
             senderId: this.clientId,
             seq: ++this.seq,
             nick: this.nick,
-            spotId: this.world?.state?.currentSpot || 'hongcheon_river'
+            isHost: this.isHost,
+            ...campSnap
           });
         }
 
-        // 게스트가 입장했을 때 호스트와 다른 노지에 있다면 호스트 노지로 무료 동반 합류!
-        if (!this.isHost && pkt.spotId && this.world && this.world.state.currentSpot !== pkt.spotId) {
-          this.syncSpotWithPeer(pkt.spotId, peer.nick);
+        if (pkt.isHost || pkt.type === 'welcome') {
+          this._onFirstPeerConnected(peer, pkt);
+        } else if (isNew && this.isHost) {
+          this._onFirstPeerConnected(peer, pkt);
         }
 
         if (isNew) {
           this.audio?.playSfx('discover');
-          this._pushSystemChat(`🎉 [${peer.nick}]님이 캠프에 합류했습니다! 같이 불멍하거나 오프로드를 달려보세요!`);
-          this.ui?.showToast(`🎉 친구 [${peer.nick}]님이 노지 박지에 합류했습니다!!`);
+          this._pushSystemChat(`🎉 [${peer.nick}]님과 같은 노지 한 화면에 합류했습니다! 같이 불멍하거나 오프로드를 달려보세요!`);
+          this.ui?.showToast(`🎉 친구 [${peer.nick}]님이 바로 옆자리에 합류했습니다!!`);
         }
         this._sendStateSnapshot();
         this._notifyUI();
         return;
       }
 
+      if (pkt.type === 'camp_sync') {
+        if (this._isDuplicateEvent(pkt.senderId, pkt.seq)) return;
+        const { peer } = this._ensurePeerEntry(pkt.senderId, pkt.nick);
+        if (pkt.spotId) peer.spotId = pkt.spotId;
+        this.world?.applyMultiplayerCampSync(pkt, this.isHost);
+        if (pkt.spotChanged) {
+          peer.x = pkt.hostX || 1465;
+          peer.y = pkt.hostY || 1020;
+          this.teleportNextToPeer(peer, true);
+          this.ui?.showToast(`🗺️ 친구 [${peer.nick}]님과 함께 새 노지 박지 한 화면으로 이동했습니다!`);
+        }
+        this.ui?.updateHUD();
+        return;
+      }
+
       if (pkt.type === 'state') {
         const { peer, isNew } = this._ensurePeerEntry(pkt.senderId, pkt.nick);
-        if (isNew) {
-          peer.renderX = pkt.x || 1525;
-          peer.renderY = pkt.y || 990;
-          this._pushSystemChat(`🎉 [${peer.nick}]님과 실시간 연결되었습니다!`);
-          this._notifyUI();
-        }
         peer.spotId = pkt.spotId || peer.spotId;
         peer.x = typeof pkt.x === 'number' ? pkt.x : peer.x;
         peer.y = typeof pkt.y === 'number' ? pkt.y : peer.y;
@@ -513,7 +655,32 @@
         peer.inJeep = Boolean(pkt.inJeep);
         peer.offroad = pkt.offroad || { active: false };
 
-        // 둘 다 같은 랜덤 시드의 오프로드 코스를 달리는 중이면 [검정 뉴SM5] 밀기 진척도를 실시간 협동 공유!
+        if (isNew || (!this.isHost && !this.hasSpawnedBesidePeer)) {
+          peer.renderX = peer.x;
+          peer.renderY = peer.y;
+          this._onFirstPeerConnected(peer, { spotId: peer.spotId, hostX: peer.x, hostY: peer.y });
+          if (isNew) {
+            this.audio?.playSfx('discover');
+            this._pushSystemChat(`🎉 [${peer.nick}]님과 한 화면으로 연결되었습니다!`);
+            this.ui?.showToast(`🎉 친구 [${peer.nick}]님이 바로 옆자리에 나타났습니다!!`);
+          }
+          this._notifyUI();
+        } else if (!this.isHost && peer.spotId && this.world && peer.spotId !== this.world.state.currentSpotId) {
+          // 방장이 다른 노지에 있으면 게스트도 자동으로 같은 노지 같은 화면으로 이동!
+          this.teleportNextToPeer(peer, true);
+          this.ui?.updateHUD();
+        }
+
+        // 방장의 시간대·날씨 실시간 동기화 (같은 낮/밤/물안개/비 화면 공유!)
+        if (!this.isHost && this.world && typeof pkt.timeOfDay === 'number') {
+          if (Math.abs(this.world.state.timeOfDay - pkt.timeOfDay) > 0.25) {
+            this.world.state.timeOfDay = pkt.timeOfDay;
+          }
+          if (pkt.weather && this.world.state.weather !== pkt.weather) {
+            this.world.state.weather = pkt.weather;
+          }
+        }
+
         if (
           this.offroad &&
           this.offroad.active &&
@@ -546,14 +713,12 @@
         const seed = pkt.seed >>> 0;
         this._pushSystemChat(`⛰️ [${peer.nick}]님이 3.0km 랜덤 오프로드 코스(#${(seed % 9000) + 1000})를 출발했습니다!`);
 
-        const onTitle = window.NojiTitleScene && window.NojiTitleScene.active;
-        if (!onTitle && this.offroad) {
-          if (!this.offroad.active || this.offroad.courseSeed !== seed) {
-            this.ui?.showToast(`⛰️ [${peer.nick}]님과 똑같은 랜덤 오프로드 코스로 동반 출발합니다!! 검정 뉴SM5도 같이 밀어주세요!`);
-            this.offroad.open(null, seed);
-          }
-        } else {
-          this.ui?.showToast(`⛰️ [${peer.nick}]님이 오프로드 주행을 시작했습니다!`);
+        if (window.NojiTitleScene && window.NojiTitleScene.active) {
+          window.NojiTitleScene.hide();
+        }
+        if (this.offroad && (!this.offroad.active || this.offroad.courseSeed !== seed)) {
+          this.ui?.showToast(`⛰️ [${peer.nick}]님과 똑같은 랜덤 오프로드 코스로 동반 출발합니다!! 검정 뉴SM5도 같이 밀어주세요!`);
+          this.offroad.open(null, seed);
         }
         this._notifyUI();
         return;
@@ -573,13 +738,25 @@
 
     syncSpotWithPeer(spotId, friendNick) {
       if (!this.world || !spotId) return false;
-      const exists = (window.NojiData?.SPOTS || []).some((s) => s.id === spotId);
-      if (!exists || this.world.state.currentSpot === spotId) return false;
-      this.world.state.unlockedSpots[spotId] = true;
-      this.world.travelToSpot(spotId);
-      this.ui?.showToast(`🗺️ 친구 [${friendNick || '캠퍼'}]님이 야영 중인 노지로 합류했습니다!`);
+      const peer = this.getPeerList().find((p) => p.spotId === spotId) || this.getPeerList()[0];
+      this.world.applyMultiplayerCampSync({ spotId }, this.isHost);
+      if (peer) this.teleportNextToPeer(peer, true);
+      this.ui?.showToast(`🗺️ 친구 [${friendNick || '캠퍼'}]님이 야영 중인 한 화면으로 합류했습니다!`);
       this.ui?.updateHUD();
       return true;
+    }
+
+    broadcastCampSync(spotChanged = false) {
+      if (this.status === 'disconnected' || !this.world) return;
+      const snap = this._buildCampSnapshotPayload();
+      this._sendRaw({
+        type: 'camp_sync',
+        senderId: this.clientId,
+        seq: ++this.seq,
+        nick: this.nick,
+        spotChanged: Boolean(spotChanged),
+        ...snap
+      });
     }
 
     sendChat(rawText) {
@@ -649,7 +826,9 @@
         type: 'state',
         senderId: this.clientId,
         nick: this.nick,
-        spotId: s.currentSpot,
+        spotId: s.currentSpotId,
+        timeOfDay: Number((s.timeOfDay || 6).toFixed(2)),
+        weather: s.weather || 'clear',
         x: Math.round(p.x),
         y: Math.round(p.y),
         vx: Math.round(p.vx || 0),
@@ -691,12 +870,11 @@
         if (pr.chatTimer > 0) {
           pr.chatTimer = Math.max(0, pr.chatTimer - dt);
         }
-        // 부드러운 60fps 위치 보간
         const lerp = Math.min(1, dt * 12);
         pr.renderX += (pr.x - pr.renderX) * lerp;
         pr.renderY += (pr.y - pr.renderY) * lerp;
 
-        if (now - pr.lastSeen > 16000) {
+        if (now - pr.lastSeen > 18000) {
           this.peers.delete(id);
           this._notifyUI();
         }
@@ -707,6 +885,13 @@
         if (this.syncAccum >= 0.075) {
           this.syncAccum = 0;
           this._sendStateSnapshot();
+        }
+        if (this.isHost && this.peers.size > 0) {
+          this.envSyncAccum += dt;
+          if (this.envSyncAccum >= 4.0) {
+            this.envSyncAccum = 0;
+            this.broadcastCampSync(false);
+          }
         }
       }
     }

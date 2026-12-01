@@ -1502,8 +1502,9 @@
 
     drawRemotePeerVehicle(ctx, world, peer, idx, time) {
       if (!peer) return;
-      const vx = 1715 + idx * 140;
-      const vy = 924 + idx * 38;
+      const baseJeep = world.jeep || { x: 1180, y: 982 };
+      const vx = baseJeep.x + 128 - idx * 120;
+      const vy = baseJeep.y - 82 - idx * 32;
       const vehId = peer.activeVehicle || 'jeep_xj';
       const vehRot = (((peer.vehicleRot || 0) % 4) + 4) % 4;
       const isUnimog = vehId === 'unimog_u5023';
