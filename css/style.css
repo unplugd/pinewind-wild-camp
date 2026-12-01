@@ -1777,6 +1777,109 @@ body.zen-active #btn-zen-exit {
   text-align: left;
 }
 
+/* ============================================================================
+   실시간 P2P 친구 멀티플레이 모달 & HUD 라이브 상태 배지
+   ============================================================================ */
+.btn-hud-multi {
+  border-color: rgba(116, 192, 252, 0.45);
+  background: rgba(25, 113, 194, 0.22);
+  color: #d0ebff;
+}
+
+.btn-hud-multi.mp-live,
+.dock-btn-multi.mp-live {
+  border-color: rgba(81, 207, 102, 0.78);
+  background: rgba(43, 138, 62, 0.28);
+  color: #b2f2bb;
+  box-shadow: 0 0 12px rgba(81, 207, 102, 0.28);
+}
+
+.dock-btn-multi {
+  background: rgba(51, 154, 240, 0.14);
+  border-color: rgba(116, 192, 252, 0.38);
+  color: #d0ebff;
+}
+
+.mp-code-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  padding: 6px 16px;
+  border-radius: 12px;
+  background: rgba(15, 23, 34, 0.92);
+  border: 1.5px solid #ffd43b;
+  color: #ffe066;
+}
+
+.mp-input {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 14, 20, 0.88);
+  color: #f8f9fa;
+  font-family: inherit;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.mp-input:focus {
+  border-color: #74c0fc;
+}
+
+.mp-peer-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mp-peer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: rgba(51, 154, 240, 0.18);
+  border: 1px solid rgba(116, 192, 252, 0.55);
+  color: #e7f5ff;
+}
+
+.mp-chat-log {
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(8, 11, 16, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.mp-chat-line {
+  line-height: 1.45;
+  color: #e9ecef;
+}
+
+.mp-chat-line.mine strong {
+  color: #ffd43b;
+}
+
+.mp-chat-line.peer strong {
+  color: #74c0fc;
+}
+
+.mp-chat-line.sys {
+  color: #adb5bd;
+  font-style: italic;
+}
+
 /* 모바일 반응형 */
 @media (max-width: 768px) {
   #top-hud {

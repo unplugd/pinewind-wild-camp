@@ -64,6 +64,13 @@
 
       this._bindButtons();
       this._initMixerSliders();
+      if (window.NojiMultiplayer) {
+        window.NojiMultiplayer.onUiRefresh = () => {
+          if (this.activeModal === 'multi') {
+            this.renderModalContent();
+          }
+        };
+      }
       this.updateHUD();
     }
 
@@ -664,6 +671,21 @@
         flBtn.textContent = `🔦 후레쉬 ${p.flashlightOn ? 'ON' : 'OFF'} (${bat}%) [F]`;
       }
 
+      const mp = window.NojiMultiplayer;
+      const mpHudBtn = document.getElementById('btn-multi-hud');
+      if (mp && mpHudBtn) {
+        const peersCount = mp.getPeerList().length;
+        const live = mp.isConnected();
+        mpHudBtn.classList.toggle('mp-live', live);
+        if (live) {
+          mpHudBtn.textContent = `🟢 멀티 (${peersCount + 1}명) [${mp.roomCode}]`;
+        } else if (mp.isInRoom()) {
+          mpHudBtn.textContent = `🟡 대기 [${mp.roomCode}]`;
+        } else {
+          mpHudBtn.textContent = '📡 친구멀티 [P]';
+        }
+      }
+
       document.getElementById('hud-flow-badge')?.classList.toggle('hidden', !this.world.isCozyFlow());
 
       const autoBtn = document.getElementById('btn-auto-cozy');
@@ -918,6 +940,10 @@
         case 'nuisance':
           titleEl.textContent = '💢 불법 알박기 & 민폐 캠퍼 참교육 대응';
           this._renderNuisanceModal(bodyEl);
+          break;
+        case 'multi':
+          titleEl.textContent = '📡 친구와 실시간 P2P 멀티플레이 (박지 동반캠핑 & 3km 오프로드)';
+          this._renderMultiModal(bodyEl);
           break;
         case 'settings':
           titleEl.textContent = '⚙️ 캠핑 설정 · 출시 밸런스 QA 체험 · 세이브';
@@ -2964,6 +2990,241 @@
           this.world.resetSave();
           this.closeModal();
           this.updateHUD();
+        }
+      });
+    }
+
+    // ========================================================================
+    // 실시간 P2P 친구 멀티플레이 모달 (WebRTC + BroadcastChannel)
+    // ========================================================================
+    _renderMultiModal(el) {
+      const mp = window.NojiMultiplayer;
+      if (!mp) {
+        el.innerHTML = '<p class="helper-note">멀티플레이 모듈을 불러오는 중입니다.</p>';
+        return;
+      }
+
+      const inRoom = mp.isInRoom();
+      const peers = mp.getPeerList();
+      const inviteUrl = mp.getInviteUrl();
+
+      const peersHtml = peers.length > 0
+        ? `
+          <div class="mp-peer-list">
+            ${peers.map((pr) => {
+              const spotInfo = (window.NojiData.SPOTS || []).find((s) => s.id === pr.spotId);
+              const spotName = spotInfo ? spotInfo.name : '노지 박지';
+              const vehInfo = (window.NojiData.VEHICLES || []).find((v) => v.id === pr.activeVehicle);
+              const vehShort = vehInfo ? vehInfo.name.split('(')[0].trim() : '지프 체로키';
+              const diffSpot = pr.spotId && pr.spotId !== this.world.state.currentSpot;
+              return `
+                <div class="mp-peer-pill">
+                  <span>🟢 <strong>${escHtml(pr.nick)}</strong> · 🚙 ${escHtml(vehShort)} · 📍 ${escHtml(spotName)}${pr.offroad?.active ? ' · ⛰️오프로드 주행중!' : ''}</span>
+                  ${diffSpot ? `<button type="button" class="btn-small btn-warm" data-sync-spot="${escHtml(pr.spotId)}" data-sync-nick="${escHtml(pr.nick)}">📍 합류 이동</button>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `
+        : '<div class="card-desc" style="margin-top:6px;">아직 입장한 친구가 없습니다. 카톡으로 아래 <strong>4자리 방 코드</strong>나 <strong>초대 링크</strong>를 보내주세요! (내 PC에서 새 탭으로 열어 바로 테스트도 가능!)</div>';
+
+      const roomControlHtml = inRoom
+        ? `
+          <div class="section-box" style="border-color:rgba(81,207,102,0.55);background:rgba(20,34,26,0.85);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <div class="card-desc" style="margin-bottom:4px;">${escHtml(mp.statusDetail)}</div>
+                <div class="mp-code-badge">🔑 ${escHtml(mp.roomCode)}</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn-small btn-warm" id="btn-mp-copy-link">📋 카톡 초대 링크 복사</button>
+                <button type="button" class="btn-small" id="btn-mp-copy-code">🔢 코드 복사</button>
+                <button type="button" class="btn-small btn-danger" id="btn-mp-leave">🚪 방 나가기</button>
+              </div>
+            </div>
+            <div style="margin-top:10px;font-size:11.5px;color:#adb5bd;word-break:break-all;">
+              🔗 자동입장 링크: ${escHtml(inviteUrl)}
+            </div>
+            <div style="margin-top:10px;">
+              <h4 style="margin:0 0 4px;">👥 현재 연결된 동반 캠퍼 (${peers.length + 1}명)</h4>
+              ${peersHtml}
+            </div>
+            <div class="action-grid" style="margin-top:12px;">
+              <button type="button" class="btn-action-card" id="btn-mp-coop-offroad" style="border-color:#ffd43b;background:rgba(219,163,73,0.16);">
+                <strong>⛰️ 친구와 같은 3.0km 랜덤 오프로드 동반 출발!!</strong>
+                <span>동일한 랜덤 시드 코스를 함께 달리며 진흙탕 검정 [뉴SM5]를 뒤에서 같이 밀어 구출합니다!</span>
+              </button>
+            </div>
+          </div>
+        `
+        : `
+          <div class="action-grid" style="margin-top:10px;">
+            <div class="section-box" style="border-color:rgba(255,212,59,0.45);">
+              <h4 style="margin:0 0 6px;">🏕️ 내가 방장 되어 친구 초대하기</h4>
+              <p class="card-desc" style="margin-bottom:10px;">서버비 0원 WebRTC 직통 연결! 4자리 코드와 카톡 초대 링크가 즉시 생성됩니다.</p>
+              <button type="button" class="btn-primary-large" id="btn-mp-host">🏕️ 새 멀티 캠프방 만들기 (코드 발급)</button>
+            </div>
+            <div class="section-box" style="border-color:rgba(116,192,252,0.45);">
+              <h4 style="margin:0 0 6px;">🔗 친구가 만든 방 코드로 합류하기</h4>
+              <p class="card-desc" style="margin-bottom:10px;">친구에게 받은 4자리 영문·숫자 코드를 입력하면 친구 박지로 즉시 합류합니다.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="input-mp-code" class="mp-input" type="text" maxlength="6" placeholder="코드 입력 (예: K7M4)" value="${escHtml(mp.pendingInviteCode || '')}" style="flex:1;text-transform:uppercase;letter-spacing:2px;font-weight:800;" />
+                <button type="button" class="btn-small btn-warm" id="btn-mp-join">🚀 방 참가하기</button>
+              </div>
+            </div>
+          </div>
+        `;
+
+      const chatLinesHtml = mp.chatLog.length > 0
+        ? mp.chatLog.slice(-14).map((c) => {
+          if (c.system) {
+            return `<div class="mp-chat-line sys">${escHtml(c.text)}</div>`;
+          }
+          return `<div class="mp-chat-line ${c.mine ? 'mine' : 'peer'}"><strong>[${escHtml(c.nick)}]</strong> ${escHtml(c.text)}</div>`;
+        }).join('')
+        : '<div class="mp-chat-line sys">아직 무전 대화가 없습니다. 메시지를 보내면 캐릭터 머리 위에도 실시간 말풍선이 뜹니다!</div>';
+
+      const quickMsgs = [
+        '👋 반가워 친구야!',
+        '🔥 모닥불 앞으로 불멍하러 와!',
+        '🚗 오프로드 가서 검정 뉴SM5 뒤에서 같이 밀자ㅋㅋ',
+        '🍖 숯불구이 해놨어 같이 먹자!',
+        '🔥 옆에 알박기 텐트 불지르러 가자!!'
+      ];
+
+      el.innerHTML = `
+        <div class="section-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <h4 style="margin:0 0 4px;">🪪 내 멀티 캠퍼 닉네임</h4>
+              <div class="card-desc">친구의 화면에서 내 캐릭터와 오프로드 차량 머리 위에 표시됩니다.</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input id="input-mp-nick" class="mp-input" type="text" maxlength="10" value="${escHtml(mp.nick)}" style="width:145px;" />
+              <button type="button" class="btn-small" id="btn-mp-save-nick">저장</button>
+            </div>
+          </div>
+        </div>
+
+        ${roomControlHtml}
+
+        <div class="section-box" style="margin-top:12px;">
+          <h4 style="margin:0 0 8px;">💬 박지 무전 &amp; 머리 위 실시간 말풍선 채팅</h4>
+          <div class="mp-chat-log" id="mp-chat-scroll">${chatLinesHtml}</div>
+          <div class="settings-btn-row" style="margin-top:8px;">
+            ${quickMsgs.map((qm) => `<button type="button" class="btn-small" data-quick-chat="${escHtml(qm)}">${escHtml(qm)}</button>`).join('')}
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <input id="input-mp-chat" class="mp-input" type="text" maxlength="70" placeholder="친구에게 보낼 말풍선 메시지 입력..." style="flex:1;" />
+            <button type="button" class="btn-small btn-warm" id="btn-mp-send-chat">💬 전송</button>
+          </div>
+        </div>
+      `;
+
+      const chatScroll = el.querySelector('#mp-chat-scroll');
+      if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
+
+      const saveNickFromInput = () => {
+        const nickEl = el.querySelector('#input-mp-nick');
+        if (nickEl && nickEl.value.trim()) {
+          mp.setNick(nickEl.value.trim());
+        }
+      };
+
+      el.querySelector('#btn-mp-save-nick')?.addEventListener('click', () => {
+        saveNickFromInput();
+        this.showToast(`🪪 멀티 닉네임이 [${mp.nick}](으)로 설정되었습니다!`);
+        this.renderModalContent();
+      });
+
+      el.querySelector('#btn-mp-host')?.addEventListener('click', () => {
+        saveNickFromInput();
+        const code = mp.hostRoom(mp.nick);
+        this.showToast(`🏕️ 멀티 캠프방 [${code}] 생성 완료! 초대 링크를 복사해 친구에게 보내주세요!`);
+        this.renderModalContent();
+      });
+
+      const doJoin = () => {
+        saveNickFromInput();
+        const codeEl = el.querySelector('#input-mp-code');
+        mp.joinRoom(codeEl ? codeEl.value : '', mp.nick);
+        this.renderModalContent();
+      };
+
+      el.querySelector('#btn-mp-join')?.addEventListener('click', doJoin);
+      el.querySelector('#input-mp-code')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          doJoin();
+        }
+      });
+
+      el.querySelector('#btn-mp-leave')?.addEventListener('click', () => {
+        mp.leaveRoom();
+        this.renderModalContent();
+      });
+
+      el.querySelector('#btn-mp-copy-link')?.addEventListener('click', () => {
+        const url = mp.getInviteUrl();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(() => {
+            this.showToast('📋 카톡 초대 링크가 복사되었습니다! 친구에게 그대로 붙여넣어 보내세요!');
+          }).catch(() => {
+            this.showToast(`🔗 초대 링크: ${url}`);
+          });
+        } else {
+          this.showToast(`🔗 초대 링크: ${url}`);
+        }
+      });
+
+      el.querySelector('#btn-mp-copy-code')?.addEventListener('click', () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(mp.roomCode).then(() => {
+            this.showToast(`🔢 방 코드 [${mp.roomCode}]가 클립보드에 복사되었습니다!`);
+          }).catch(() => {});
+        } else {
+          this.showToast(`🔢 방 코드: ${mp.roomCode}`);
+        }
+      });
+
+      el.querySelectorAll('[data-sync-spot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sp = btn.getAttribute('data-sync-spot');
+          const fn = btn.getAttribute('data-sync-nick');
+          mp.syncSpotWithPeer(sp, fn);
+          this.closeModal();
+        });
+      });
+
+      el.querySelector('#btn-mp-coop-offroad')?.addEventListener('click', () => {
+        this.closeModal();
+        const coopSeed = (Date.now() ^ Math.floor(Math.random() * 999999)) >>> 0;
+        window.NojiOffroad?.open(null, coopSeed);
+        mp.broadcastOffroadStart(coopSeed);
+      });
+
+      el.querySelectorAll('[data-quick-chat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const msg = btn.getAttribute('data-quick-chat');
+          mp.sendChat(msg);
+          this.renderModalContent();
+        });
+      });
+
+      const sendInputChat = () => {
+        const inp = el.querySelector('#input-mp-chat');
+        if (inp && inp.value.trim()) {
+          mp.sendChat(inp.value.trim());
+          inp.value = '';
+          this.renderModalContent();
+        }
+      };
+
+      el.querySelector('#btn-mp-send-chat')?.addEventListener('click', sendInputChat);
+      el.querySelector('#input-mp-chat')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendInputChat();
         }
       });
     }

@@ -698,6 +698,26 @@
         });
       }
 
+      if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        const peers = window.NojiMultiplayer.getPeerList();
+        peers.forEach((pr, idx) => {
+          if (!pr.spotId || pr.spotId === world.state.currentSpot) {
+            const vehY = 924 + idx * 38;
+            list.push({
+              y: vehY,
+              draw: () => sprites.drawRemotePeerVehicle(ctx, world, pr, idx, this.time)
+            });
+            if (!pr.inJeep) {
+              const py = typeof pr.renderY === 'number' ? pr.renderY : (pr.y || 990);
+              list.push({
+                y: py,
+                draw: () => sprites.drawRemotePeer(ctx, world, pr, this.time)
+              });
+            }
+          }
+        });
+      }
+
       if (world.state.player.pose !== 'sleep') {
         list.push({
           y: world.state.player.y,
@@ -1246,6 +1266,33 @@
           r: 250,
           col: isRed ? '255, 50, 50' : '50, 135, 255',
           a: 0.34
+        });
+      }
+
+      if (window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        const peers = window.NojiMultiplayer.getPeerList();
+        peers.forEach((pr, idx) => {
+          if (pr.spotId && pr.spotId !== world.state.currentSpot) return;
+          const rx = typeof pr.renderX === 'number' ? pr.renderX : (pr.x || 1525);
+          const ry = typeof pr.renderY === 'number' ? pr.renderY : (pr.y || 990);
+          if (pr.inJeep) {
+            const pvx = 1715 + idx * 140;
+            const pvy = 924 + idx * 38;
+            punchLight(pvx, pvy - 20, 140, 0.92);
+            warmGlows.push({ x: pvx, y: pvy - 20, r: 110, col: '255, 215, 130', a: 0.20 });
+          } else if (pr.flashlightOn) {
+            punchLight(rx, ry - 38, 48, 0.75);
+            punchCone(
+              rx + Math.cos(pr.aimAngle || 0) * 14,
+              ry - 46 + Math.sin(pr.aimAngle || 0) * 8,
+              pr.aimAngle || 0,
+              430,
+              0.44,
+              0.96
+            );
+          } else {
+            punchLight(rx, ry - 28, 32, 0.22);
+          }
         });
       }
 

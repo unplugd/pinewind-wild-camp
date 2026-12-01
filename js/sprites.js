@@ -1350,6 +1350,191 @@
         ctx.stroke();
       }
 
+      if (window.NojiMultiplayer && window.NojiMultiplayer.localChat.timer > 0 && !window.NojiRenderer?.zenMode) {
+        this._drawSpeechPill(ctx, `💬 ${window.NojiMultiplayer.localChat.text}`, -116, '#ffd43b');
+      }
+
+      ctx.restore();
+    }
+
+    _drawSpeechPill(ctx, text, yTop, borderCol = '#74c0fc') {
+      ctx.save();
+      ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+      const w = Math.min(280, Math.max(68, text.length * 10.6 + 18));
+      ctx.fillStyle = 'rgba(12, 16, 22, 0.90)';
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(-w / 2, yTop, w, 22, 8);
+      } else {
+        ctx.rect(-w / 2, yTop, w, 22);
+      }
+      ctx.fill();
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.fillStyle = '#fff9db';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, 0, yTop + 15);
+      ctx.restore();
+    }
+
+    // ========================================================================
+    // 3-B. 실시간 P2P 멀티플레이 친구 캠퍼 (8방향 도트 캐릭터 + 머리 위 말풍선 + 친구 주차 차량!)
+    // ========================================================================
+    drawRemotePeer(ctx, world, peer, time) {
+      if (!peer || peer.inJeep) return;
+      const rx = typeof peer.renderX === 'number' ? peer.renderX : (peer.x || 1525);
+      const ry = typeof peer.renderY === 'number' ? peer.renderY : (peer.y || 990);
+      const isWalk = Math.hypot(peer.vx || 0, peer.vy || 0) > 6 || peer.pose === 'walk';
+      const isSit = peer.pose === 'sit';
+      const stride = isWalk ? Math.sin(time * 10.5 + 1.2) : 0;
+      const oy = isWalk ? -Math.round(Math.abs(stride) * 1.4) : 0;
+      const { view, flipX } = this._resolveDir8(peer.dir, peer.facing || 1);
+
+      ctx.save();
+      ctx.translate(Math.round(rx), Math.round(ry));
+      ctx.imageSmoothingEnabled = false;
+
+      drawIsoCastShadow(ctx, 13, 5.5, 22);
+
+      // 친구 캠퍼 전용 버건디·와인 고어텍스 파카 & 카키 카고 팬츠 팔레트
+      const C = {
+        jacketDark: '#521b24',
+        jacketMain: '#8a2d3b',
+        jacketHi: '#b54354',
+        pantsDark: '#363b2c',
+        pantsMid: '#4f5740',
+        boot: '#4a321f',
+        skinMid: '#e2b696',
+        skinHi: '#f2ccb0',
+        beanie: '#2b4c3f',
+        beanieHi: '#3f6e5b'
+      };
+
+      ctx.save();
+      ctx.scale(flipX, 1);
+
+      if (isSit) {
+        px(ctx, -5, -16, 10, 6, C.pantsMid);
+        px(ctx, 2, -15, 4, 11, C.pantsDark);
+        px(ctx, 3, -4, 7, 4, C.boot);
+        px(ctx, -6, -36, 12, 20, C.jacketDark);
+        px(ctx, -5, -35, 10, 18, C.jacketMain);
+        px(ctx, -2, -34, 6, 14, C.jacketHi);
+      } else if (view === 'S') {
+        const lLift = stride > 0 ? 1.5 : -1.5;
+        const rLift = stride < 0 ? 1.5 : -1.5;
+        px(ctx, -5, -22 + oy + lLift, 4, 18, C.pantsMid);
+        px(ctx, 1, -22 + oy + rLift, 4, 18, C.pantsDark);
+        px(ctx, -5, -4 + oy + lLift, 4, 4, C.boot);
+        px(ctx, 1, -4 + oy + rLift, 4, 4, C.boot);
+        px(ctx, -7, -43 + oy, 14, 21, C.jacketDark);
+        px(ctx, -6, -42 + oy, 12, 19, C.jacketMain);
+        px(ctx, -3, -41 + oy, 6, 17, C.jacketHi);
+        px(ctx, -9, -41 + oy - stride * 2, 2, 13, C.jacketMain);
+        px(ctx, 7, -41 + oy + stride * 2, 2, 13, C.jacketDark);
+      } else if (view === 'N' || view === 'NE') {
+        const lLift = stride > 0 ? -1.5 : 1.5;
+        const rLift = stride < 0 ? -1.5 : 1.5;
+        px(ctx, -5, -22 + oy + lLift, 4, 18, C.pantsDark);
+        px(ctx, 1, -22 + oy + rLift, 4, 18, C.pantsDark);
+        px(ctx, -5, -4 + oy + lLift, 4, 4, C.boot);
+        px(ctx, 1, -4 + oy + rLift, 4, 4, C.boot);
+        px(ctx, -7, -43 + oy, 14, 21, C.jacketDark);
+        px(ctx, -6, -42 + oy, 12, 19, C.jacketMain);
+        // 등 뒤 탄(Tan) 미스터리렌치 백팩!
+        const bpX = view === 'N' ? -5 : -6;
+        px(ctx, bpX, -40 + oy, 10, 14, '#7a5c38');
+        px(ctx, bpX + 1, -39 + oy, 8, 12, '#9c784c');
+      } else {
+        const lx = stride * 4.5;
+        px(ctx, -3 + lx, -22 + oy, 4, 18, C.pantsDark);
+        px(ctx, 1 - lx, -22 + oy, 4, 18, C.pantsMid);
+        px(ctx, -3 + lx, -4 + oy, 7, 4, C.boot);
+        px(ctx, 1 - lx, -4 + oy, 7, 4, C.boot);
+        px(ctx, -8, -40 + oy, 5, 13, '#7a5c38');
+        px(ctx, -6, -43 + oy, 12, 21, C.jacketDark);
+        px(ctx, -5, -42 + oy, 10, 19, C.jacketMain);
+        px(ctx, -1, -41 + oy, 5, 17, C.jacketHi);
+        if (peer.flashlightOn) {
+          px(ctx, 1, -38 + oy, 8, 4, C.jacketHi);
+          px(ctx, 8, -38 + oy, 6, 3, '#181a1d');
+          px(ctx, 13, -39 + oy, 2, 5, '#fff3bf');
+        } else {
+          px(ctx, 0 + stride * 3, -40 + oy, 4, 13, C.jacketHi);
+          px(ctx, 1 + stride * 3, -27 + oy, 3, 3, C.skinMid);
+        }
+      }
+
+      // 머리 & 아웃도어 니트 비니 모자
+      const hy = (isSit ? -37 : -44) + oy;
+      if (view === 'N') {
+        px(ctx, -4, hy - 10, 8, 8, '#2b1e16');
+      } else if (view === 'S') {
+        px(ctx, -4, hy - 9, 8, 8, C.skinHi);
+        px(ctx, -3, hy - 6, 2, 2, '#181a1d');
+        px(ctx, 1, hy - 6, 2, 2, '#181a1d');
+      } else {
+        px(ctx, -4, hy - 9, 8, 8, C.skinMid);
+        px(ctx, 0, hy - 8, 4, 6, C.skinHi);
+        if (view !== 'NE') px(ctx, 2, hy - 6, 2, 2, '#181a1d');
+      }
+      px(ctx, -5, hy - 13, 10, 5, C.beanie);
+      px(ctx, -4, hy - 14, 8, 3, C.beanieHi);
+
+      ctx.restore();
+
+      if (!window.NojiRenderer?.zenMode) {
+        ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        ctx.textAlign = 'center';
+        ctx.fillText(`👥 ${peer.nick}`, 1, -89);
+        ctx.fillStyle = '#74c0fc';
+        ctx.fillText(`👥 ${peer.nick}`, 0, -90);
+
+        if (peer.chatTimer > 0 && peer.chatText) {
+          this._drawSpeechPill(ctx, `💬 ${peer.chatText}`, -118, '#74c0fc');
+        }
+      }
+
+      ctx.restore();
+    }
+
+    drawRemotePeerVehicle(ctx, world, peer, idx, time) {
+      if (!peer) return;
+      const vx = 1715 + idx * 140;
+      const vy = 924 + idx * 38;
+      const vehId = peer.activeVehicle || 'jeep_xj';
+      const vehRot = (((peer.vehicleRot || 0) % 4) + 4) % 4;
+      const isUnimog = vehId === 'unimog_u5023';
+      const vehInfo = (window.NojiData.VEHICLES || []).find((v) => v.id === vehId) || { name: '오프로더' };
+
+      ctx.save();
+      ctx.translate(vx, vy);
+      ctx.imageSmoothingEnabled = false;
+
+      drawIsoCastShadow(ctx, isUnimog ? 132 : 102, isUnimog ? 44 : 34, isUnimog ? 42 : 30);
+      const bmp = this._getVehicleCanvas(vehId, Boolean(peer.inJeep), vehRot);
+      const dw = Math.round(bmp.width * P);
+      const dh = Math.round(bmp.height * P);
+      ctx.drawImage(bmp, Math.round(-dw / 2), Math.round(-dh + 36), dw, dh);
+
+      if (!window.NojiRenderer?.zenMode) {
+        const labelY = isUnimog ? -162 : -122;
+        ctx.font = 'bold 11.5px "Pretendard", sans-serif';
+        ctx.fillStyle = '#a5d8ff';
+        ctx.textAlign = 'center';
+        const vShort = vehInfo.name.split('(')[0].trim();
+        ctx.fillText(
+          peer.inJeep ? `👥 [${peer.nick}] ${vShort} 탑승 중` : `🚙 [${peer.nick}]의 ${vShort}`,
+          0,
+          labelY
+        );
+        if (peer.inJeep && peer.chatTimer > 0 && peer.chatText) {
+          this._drawSpeechPill(ctx, `💬 ${peer.chatText}`, labelY - 30, '#74c0fc');
+        }
+      }
+
       ctx.restore();
     }
 

@@ -209,6 +209,13 @@
         return;
       }
 
+      if (e.code === 'KeyP') {
+        audio.init();
+        if (ui.activeModal === 'multi') ui.closeModal();
+        else ui.openModal('multi');
+        return;
+      }
+
       const modalHotkeys = {
         Digit1: 'bag',
         Digit2: 'cook',
@@ -717,6 +724,9 @@
     if (window.NojiOffroad) {
       window.NojiOffroad.init(world, audio, ui);
     }
+    if (window.NojiMultiplayer) {
+      window.NojiMultiplayer.init(world, window.NojiOffroad, ui, audio);
+    }
     setupMobileTouchGuards();
     setupInputs(canvas, world, renderer, ui, audio);
 
@@ -737,6 +747,9 @@
       if (!window.NojiTitleScene || !window.NojiTitleScene.active) {
         world.update(dt);
         renderer.render(world, dt);
+        if (window.NojiMultiplayer) {
+          window.NojiMultiplayer.update(dt);
+        }
 
         hudTimer += dt;
         if (hudTimer >= 0.2) {

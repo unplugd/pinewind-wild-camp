@@ -4532,29 +4532,35 @@
       return 'cleared';
     }
 
-    burnNuisanceTent() {
+    burnNuisanceTent(fromRemote = false) {
       const ev = this.nuisanceEvent;
       if (!ev || !ev.active) {
-        this.notify('🔥 현재 불태울 알박기 텐트나 민폐족 텐트가 주변에 없습니다.');
+        if (!fromRemote) this.notify('🔥 현재 불태울 알박기 텐트나 민폐족 텐트가 주변에 없습니다.');
         return false;
       }
       if (ev.burning) {
-        this.notify('🔥 이미 텐트가 활활 불타오르고 있습니다!!');
+        if (!fromRemote) this.notify('🔥 이미 텐트가 활활 불타오르고 있습니다!!');
         return false;
       }
 
       const p = this.state.player;
-      p.dir = vecToDir8(ev.x - p.x, ev.y - p.y);
-      p.facing = ev.x >= p.x ? 1 : -1;
+      if (!fromRemote) {
+        p.dir = vecToDir8(ev.x - p.x, ev.y - p.y);
+        p.facing = ev.x >= p.x ? 1 : -1;
+      }
 
       ev.burning = true;
       ev.burnTimer = 0;
-      ev.arsonByPlayer = true;
+      ev.arsonByPlayer = !fromRemote;
       this.screenShake = 0.35;
       this.state.stats.serenity = clamp(this.state.stats.serenity + 48, 0, 100);
 
       window.NojiAudio.playSfx('spark');
       window.NojiAudio.playSfx('torchRoar');
+
+      if (!fromRemote && window.NojiMultiplayer && window.NojiMultiplayer.isConnected()) {
+        window.NojiMultiplayer.broadcastAction('burn_tent');
+      }
 
       if (ev.mode === 'albakgi') {
         this.spawnFloatingText(ev.x, ev.y - 78, '🔥 화르륵!! 알박기 유령 텐트 소각 시작!!', '#ff922b');
