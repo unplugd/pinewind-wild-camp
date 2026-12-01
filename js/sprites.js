@@ -117,14 +117,15 @@
     }
 
     // ========================================================================
-    // 1. 아이소메트릭 3D 명암 텐트·쉘터 7종 캐시 (제인아츠 제쿠M · 사바티컬 · 지팩스 · 아틀라스 등!)
+    // 1. 아이소메트릭 3D 명암 텐트·쉘터 7종 4방향(상·하·좌·우) 캐시!
+    //    rot: 0=남(정면), 1=동(우측면 입구), 2=북(후면 방풍벽), 3=서(좌측면 입구)
     // ========================================================================
-    _getTentCanvas(gearId, skinId, glowOn) {
-      const key = `${gearId}_${skinId}_${glowOn ? 1 : 0}`;
+    _getTentCanvas(gearId, skinId, glowOn, rot = 0) {
+      const rNorm = (((rot || 0) % 4) + 4) % 4;
+      const key = `${gearId}_${skinId}_${glowOn ? 1 : 0}_r${rNorm}`;
       if (this.tentCache.has(key)) return this.tentCache.get(key);
 
       const skinObj = window.NojiData.TENT_SKINS.find((s) => s.id === skinId) || window.NojiData.TENT_SKINS[0];
-      // Zpacks Duplex 기본 착용 시 반투명 올리브-큐벤 톤 자동 보정
       const skin = (gearId === 'zpacks_duplex' && skinId === 'sand_tan')
         ? { base: '#7f9489', shade: '#53635b', light: '#b8ccc1', accent: '#2b3630', pattern: 'snow_camo' }
         : skinObj;
@@ -175,78 +176,123 @@
         }
       };
 
-      const cx = 88;
-      const baseY = 104;
-
-      if (gearId === 'zane_zeku_m') {
-        // 제인아츠 제쿠 M (아이소메트릭 다면체 기하학 윙 패널!)
-        fillTriIso(cx, 18, cx - 68, baseY - 10, cx - 28, baseY + 6, 0.36);  // 좌측 밝은 경사면
-        fillTriIso(cx, 18, cx - 28, baseY + 6, cx + 24, baseY + 8, 0.05);   // 전면 익스텐션 프레임 면
-        fillTriIso(cx, 18, cx + 24, baseY + 8, cx + 68, baseY - 8, -0.42);  // 우측 깊은 그림자 경사면
-        // 전면 A형 익스텐션 개구부 & 따뜻한 내부 조명
-        for (let y = 54; y <= baseY + 6; y++) {
-          const t = (y - 54) / (baseY + 6 - 54);
-          const hw = Math.round(t * 21);
-          for (let x = cx - 2 - hw; x <= cx - 2 + hw; x++) {
-            if (y > baseY) setDot(x, y, '#4a3d31');
-            else setDot(x, y, glowOn ? (((x + y) & 1) ? '#f0b859' : '#c98832') : '#1c1917');
-          }
-          setDot(cx - 2 - hw, y, '#2b2824');
-          setDot(cx - 2 + hw, y, '#2b2824');
-        }
-      } else if (gearId === 'sabbatical_mg') {
-        // 사바티컬 모닝글로리 TC (돌출된 전면 터널 어닝 프론트 + 원폴 후면!)
-        fillTriIso(cx + 4, 16, cx - 64, baseY - 12, cx - 30, baseY + 4, 0.32);
-        fillTriIso(cx + 4, 16, cx + 32, baseY + 4, cx + 66, baseY - 10, -0.42);
-        // 돌출 프론트 브릿지 폴 지붕
-        fillTriIso(cx + 4, 16, cx - 36, 48, cx + 28, 50, 0.45);
-        fillTriIso(cx - 36, 48, cx - 30, baseY + 4, cx + 28, 50, 0.08);
-        fillTriIso(cx + 28, 50, cx - 30, baseY + 4, cx + 32, baseY + 4, -0.18);
-        for (let y = 54; y <= baseY + 4; y++) {
-          const hw = Math.round(((y - 54) / 54) * 20);
-          for (let x = cx - 2 - hw; x <= cx - 2 + hw; x++) {
-            setDot(x, y, glowOn ? (Math.hypot(x - cx, y - 82) < 14 ? '#ffe08c' : '#b87d32') : '#1f1b18');
-          }
-        }
-        drawLine(cx - 36, 48, cx - 40, baseY + 5, '#1e1d1b');
-        drawLine(cx + 28, 50, cx + 34, baseY + 5, '#1e1d1b');
-      } else if (gearId === 'zpacks_duplex') {
-        // 지팩스 듀플렉스 DCF (트레킹 폴 2개 지지 리지라인 + 반투명 큐벤 내부 투과광!)
-        fillTriIso(cx - 18, 28, cx - 62, baseY - 6, cx - 8, baseY + 8, 0.38);
-        fillTriIso(cx - 18, 28, cx + 22, 30, cx - 8, baseY + 8, 0.12);
-        fillTriIso(cx + 22, 30, cx - 8, baseY + 8, cx + 58, baseY - 4, -0.32);
-        // 카본 트레킹 폴 2개 노출 디테일
-        drawLine(cx - 8, 34, cx - 8, baseY + 9, '#adb5bd');
-        drawLine(cx + 22, 30, cx + 24, baseY - 2, '#6c757d');
-        if (glowOn) {
-          // 반투명 다이니마 원단 너머로 은은하게 번지는 내부 랜턴 빛!
-          for (let y = 58; y <= 96; y++) {
-            for (let x = cx - 24; x <= cx + 18; x++) {
-              if (Math.hypot(x - cx + 2, y - 80) < 18 && ((x + y) & 1) === 0) {
-                setDot(x, y, '#ffe599');
-              }
+      // 도어/전실 개구부 렌더링 헬퍼 (방향에 따라 정면·우측면·좌측면 배치)
+      const drawDoorOpening = (doorCx, topY, botY, maxHalfW, skewX = 0) => {
+        for (let y = topY; y <= botY; y++) {
+          const t = (y - topY) / Math.max(1, botY - topY);
+          const hw = Math.round(2 + Math.pow(t, 0.88) * maxHalfW);
+          const mid = Math.round(doorCx + t * skewX);
+          for (let x = mid - hw; x <= mid + hw; x++) {
+            if (y > botY - 3) setDot(x, y, '#4a3d31');
+            else if (glowOn) {
+              const warmCore = Math.hypot(x - mid, y - (topY + (botY - topY) * 0.62)) < maxHalfW * 0.68;
+              setDot(x, y, warmCore ? '#ffe291' : (((x + y) & 1) ? '#e3a246' : '#b57428'));
+            } else {
+              setDot(x, y, '#1c1815');
             }
           }
+          setDot(mid - hw, y, '#2b2622');
+          setDot(mid + hw, y, '#2b2622');
+        }
+      };
+
+      // 북향(rot=2)일 때 후면 스톰 벤틸레이션 후드 & 센터 심라인 디테일
+      const drawRearStormDetail = (midX, topY, botY) => {
+        drawLine(midX, topY + 4, midX, botY + 2, '#1d1a17');
+        for (let vy = topY + 18; vy <= topY + 25; vy++) {
+          const vw = Math.round(4 + (vy - topY - 18) * 0.9);
+          for (let vx = midX - vw; vx <= midX + vw; vx++) {
+            setDot(vx, vy, vy === topY + 25 && glowOn ? '#d99b43' : this._sampleSkinColor(skin, vx, vy, -0.28));
+          }
+        }
+        drawLine(midX, botY - 8, midX, botY + 8, '#9e2a20');
+      };
+
+      const cx = 88;
+      const baseY = 104;
+      const sideSign = rNorm === 1 ? 1 : (rNorm === 3 ? -1 : 0);
+
+      if (gearId === 'zane_zeku_m') {
+        if (rNorm === 0 || rNorm === 2) {
+          fillTriIso(cx, 18, cx - 68, baseY - 10, cx - 28, baseY + 6, 0.36);
+          fillTriIso(cx, 18, cx - 28, baseY + 6, cx + 24, baseY + 8, rNorm === 2 ? -0.08 : 0.05);
+          fillTriIso(cx, 18, cx + 24, baseY + 8, cx + 68, baseY - 8, -0.42);
+          if (rNorm === 0) drawDoorOpening(cx - 2, 54, baseY + 6, 20, 0);
+          else drawRearStormDetail(cx - 1, 20, baseY + 5);
+        } else {
+          // 동/서 측면 뷰: 익스텐션 A프레임이 좌/우로 날렵하게 돌출된 비대칭 실루엣!
+          const apexX = cx - sideSign * 8;
+          const frontTip = cx + sideSign * 66;
+          const rearTip = cx - sideSign * 64;
+          fillTriIso(apexX, 18, rearTip, baseY - 8, cx - sideSign * 6, baseY + 7, sideSign > 0 ? 0.34 : -0.34);
+          fillTriIso(apexX, 18, cx - sideSign * 6, baseY + 7, cx + sideSign * 42, 48, sideSign > 0 ? 0.14 : 0.22);
+          fillTriIso(cx + sideSign * 42, 48, cx - sideSign * 6, baseY + 7, frontTip, baseY + 2, sideSign > 0 ? -0.22 : 0.30);
+          drawDoorOpening(cx + sideSign * 30, 54, baseY + 3, 15, sideSign * 8);
+        }
+      } else if (gearId === 'sabbatical_mg') {
+        if (rNorm === 0) {
+          fillTriIso(cx + 4, 16, cx - 64, baseY - 12, cx - 30, baseY + 4, 0.32);
+          fillTriIso(cx + 4, 16, cx + 32, baseY + 4, cx + 66, baseY - 10, -0.42);
+          fillTriIso(cx + 4, 16, cx - 36, 48, cx + 28, 50, 0.45);
+          fillTriIso(cx - 36, 48, cx - 30, baseY + 4, cx + 28, 50, 0.08);
+          fillTriIso(cx + 28, 50, cx - 30, baseY + 4, cx + 32, baseY + 4, -0.18);
+          drawDoorOpening(cx - 2, 54, baseY + 4, 19, 0);
+          drawLine(cx - 36, 48, cx - 40, baseY + 5, '#1e1d1b');
+          drawLine(cx + 28, 50, cx + 34, baseY + 5, '#1e1d1b');
+        } else if (rNorm === 2) {
+          // 북향(후면): 원폴 후면 3각 벨 라인이 카메라를 향하고 전면 터널 어닝은 북쪽으로 뻗음
+          fillTriIso(cx, 16, cx - 64, baseY - 6, cx - 18, baseY + 7, 0.34);
+          fillTriIso(cx, 16, cx - 18, baseY + 7, cx + 18, baseY + 7, -0.06);
+          fillTriIso(cx, 16, cx + 18, baseY + 7, cx + 64, baseY - 6, -0.42);
+          drawRearStormDetail(cx, 18, baseY + 5);
+        } else {
+          // 동/서 측면 뷰: 전면 터널 브릿지 어닝이 좌/우로 대담하게 뻗어 나온 측면 명품 실루엣!
+          const poleX = cx - sideSign * 16;
+          const tunnelTopX = cx + sideSign * 44;
+          const tunnelBotX = cx + sideSign * 66;
+          const rearBotX = cx - sideSign * 62;
+          fillTriIso(poleX, 16, rearBotX, baseY - 6, cx - sideSign * 8, baseY + 6, sideSign > 0 ? 0.35 : -0.35);
+          fillTriIso(poleX, 16, cx - sideSign * 8, baseY + 6, tunnelTopX, 46, 0.16);
+          fillTriIso(tunnelTopX, 46, cx - sideSign * 8, baseY + 6, tunnelBotX, baseY + 3, sideSign > 0 ? -0.25 : 0.28);
+          drawDoorOpening(cx + sideSign * 38, 52, baseY + 3, 14, sideSign * 10);
+          drawLine(tunnelTopX, 46, tunnelBotX, baseY + 4, '#1e1d1b');
+        }
+      } else if (gearId === 'zpacks_duplex') {
+        if (rNorm === 0 || rNorm === 2) {
+          fillTriIso(cx - 18, 28, cx - 62, baseY - 6, cx - 8, baseY + 8, 0.38);
+          fillTriIso(cx - 18, 28, cx + 22, 30, cx - 8, baseY + 8, rNorm === 2 ? -0.05 : 0.12);
+          fillTriIso(cx + 22, 30, cx - 8, baseY + 8, cx + 58, baseY - 4, -0.32);
+          if (rNorm === 0) {
+            drawLine(cx - 8, 34, cx - 8, baseY + 9, '#adb5bd');
+            drawLine(cx + 22, 30, cx + 24, baseY - 2, '#6c757d');
+            drawDoorOpening(cx - 8, 56, baseY + 6, 15, 0);
+          } else {
+            drawLine(cx - 18, 28, cx - 38, baseY + 6, '#9e2a20');
+            drawRearStormDetail(cx + 2, 30, baseY + 5);
+          }
+        } else {
+          // 동/서 측면: A프레임 박공(Gable) 단면과 트레킹 폴 지지대가 선명하게 보이는 하이커 뷰
+          const peakX = cx + sideSign * 6;
+          fillTriIso(peakX, 26, cx - 56, baseY + 2, cx + 4, baseY + 8, 0.35);
+          fillTriIso(peakX, 26, cx + 4, baseY + 8, cx + 58, baseY + 1, -0.32);
+          drawDoorOpening(cx + sideSign * 18, 50, baseY + 4, 15, sideSign * 6);
+          drawLine(cx + sideSign * 18, 32, cx + sideSign * 18, baseY + 5, '#ced4da');
         }
       } else if (gearId === 'tipi_tent') {
-        // 사보타 하우 4 / 텐티피 지르콘 CP (중후한 원뿔 부시크래프트 티피 + 연통 홀잭!)
         fillTriIso(cx, 14, cx - 64, baseY - 8, cx - 22, baseY + 6, 0.34);
-        fillTriIso(cx, 14, cx - 22, baseY + 6, cx + 20, baseY + 6, 0.02);
+        fillTriIso(cx, 14, cx - 22, baseY + 6, cx + 20, baseY + 6, rNorm === 2 ? -0.08 : 0.02);
         fillTriIso(cx, 14, cx + 20, baseY + 6, cx + 64, baseY - 8, -0.45);
         g.fillStyle = '#1d1a17';
         g.fillRect(cx - 7, 13, 14, 6);
-        // 화목난로 내열 연통 잭 패치
+        // 회전 방향에 따른 연통 잭 패치 및 출입문 위치 이동
+        const jackX = rNorm === 0 ? cx + 14 : (rNorm === 1 ? cx - 18 : (rNorm === 2 ? cx - 20 : cx + 12));
         g.fillStyle = '#38332e';
-        g.fillRect(cx + 14, 44, 7, 7);
-        for (let y = 52; y <= baseY + 5; y++) {
-          const hw = Math.round(((y - 52) / 56) * 18);
-          for (let x = cx - hw; x <= cx + hw; x++) {
-            if (y > baseY) setDot(x, y, (x + y) % 3 === 0 ? '#7a2e22' : '#9c8567');
-            else setDot(x, y, glowOn ? (Math.hypot(x - cx, y - 78) < 12 ? '#ffd97d' : '#a66b29') : '#1c1714');
-          }
-        }
+        g.fillRect(jackX, 44, 7, 7);
+        if (rNorm === 0) drawDoorOpening(cx, 52, baseY + 5, 17, 0);
+        else if (rNorm === 1) drawDoorOpening(cx + 26, 54, baseY + 1, 13, 10);
+        else if (rNorm === 3) drawDoorOpening(cx - 26, 54, baseY + 1, 13, -10);
+        else drawRearStormDetail(cx, 20, baseY + 5);
       } else if (gearId === 'bell_tent') {
-        // 노르디스크 아스가르드 12.6 (아이소메트릭 코튼 벨 루프 + 원통 측벽 + 반달 메쉬창)
         const roofTop = 20;
         const wallTop = 68;
         const halfW = 66;
@@ -270,24 +316,20 @@
           setDot(cx - hw, y, '#1c1915');
           setDot(cx + hw, y, '#1c1915');
         }
-        [-36, 36].forEach((ox) => {
+        const winOffsets = rNorm === 2 ? [-40, 0, 40] : (rNorm === 1 ? [-34, -4] : (rNorm === 3 ? [4, 34] : [-38, 38]));
+        winOffsets.forEach((ox) => {
           for (let wy = 84; wy <= 95; wy++) {
-            const ww = Math.round(Math.sqrt(Math.max(0, 110 - (wy - 95) ** 2)));
+            const ww = Math.round(Math.sqrt(Math.max(0, 96 - (wy - 95) ** 2)));
             for (let wx = cx + ox - ww; wx <= cx + ox + ww; wx++) {
               setDot(wx, wy, glowOn ? (((wx + wy) & 1) ? '#ffd678' : '#b87f2e') : '#24201b');
             }
           }
         });
-        for (let y = 52; y <= baseY + 4; y++) {
-          const dw = Math.round(((y - 52) / 56) * 19);
-          for (let x = cx - dw; x <= cx + dw; x++) {
-            setDot(x, y, glowOn ? '#e6a84c' : '#261f19');
-          }
-          setDot(cx - dw, y, '#868e96');
-          setDot(cx + dw, y, '#495057');
-        }
+        if (rNorm === 0) drawDoorOpening(cx, 52, baseY + 4, 18, 0);
+        else if (rNorm === 1) drawDoorOpening(cx + 34, 54, baseY + 2, 14, 8);
+        else if (rNorm === 3) drawDoorOpening(cx - 34, 54, baseY + 2, 14, -8);
+        else drawRearStormDetail(cx, 24, baseY + 4);
       } else if (gearId === 'dome_shelter' || gearId === 'atlas_dome') {
-        // 힐레베르그 아틀라스 밀스펙 (거대 지오데식 반구 입체 명암 + 외골격 DAC 슬리브)
         const radX = 72;
         const radY = 68;
         for (let y = baseY - radY; y <= baseY + 4; y++) {
@@ -296,7 +338,6 @@
           for (let x = cx - hw; x <= cx + hw; x++) {
             const nx = (x - cx) / radX;
             const ny = -dy;
-            // 좌상단 태양광 내적 명암!
             const ndotl = (-nx * 0.65 - ny * 0.45) - 0.12;
             setDot(x, y, this._sampleSkinColor(skin, x, y, ndotl));
           }
@@ -315,16 +356,17 @@
             }
           });
         }
-        for (let y = 62; y <= baseY + 4; y++) {
-          const t = (baseY + 4 - y) / 42;
-          const dw = Math.round(18 * Math.sqrt(Math.max(0, 1 - t * t * 0.85)));
-          for (let x = cx - dw; x <= cx + dw; x++) {
-            setDot(x, y, glowOn ? (Math.abs(x - cx) < 8 ? '#ffe599' : '#bf8434') : '#1c1e21');
-          }
+        if (rNorm === 0) drawDoorOpening(cx, 62, baseY + 4, 17, 0);
+        else if (rNorm === 1) drawDoorOpening(cx + 34, 64, baseY + 2, 14, 7);
+        else if (rNorm === 3) drawDoorOpening(cx - 34, 64, baseY + 2, 14, -7);
+        else {
+          // 북향 아틀라스 후면 루프 벤틸레이션 캡
+          g.fillStyle = '#1f2421';
+          g.fillRect(cx - 14, 42, 28, 6);
         }
       } else {
-        // 기본 힐레베르그 알락 2 (아이소메트릭 3D 곡면 셰이딩 + 3폴 슬리브)
-        const radX = 56;
+        // 힐레베르그 알락 2 (4방향 회전 지원!)
+        const radX = (rNorm === 1 || rNorm === 3) ? 62 : 56;
         const radY = 52;
         for (let y = baseY - radY; y <= baseY + 4; y++) {
           const dy = Math.max(0, (baseY - y) / radY);
@@ -337,24 +379,20 @@
           setDot(cx - hw, y, '#171513');
           setDot(cx + hw, y, '#171513');
         }
-        for (let x = cx - 50; x <= cx + 50; x++) {
-          const t = (x - cx) / 50;
+        for (let x = cx - (radX - 6); x <= cx + (radX - 6); x++) {
+          const t = (x - cx) / (radX - 6);
           const py1 = Math.round(52 + t * t * 52);
           if (py1 <= baseY + 3) {
             setDot(x, py1, '#16181a');
             setDot(x, py1 + 1, '#2b2f33');
           }
         }
-        for (let y = 68; y <= baseY + 4; y++) {
-          const t = (y - 68) / 36;
-          const dw = Math.round(5 + Math.sin(t * Math.PI * 0.7) * 15);
-          for (let x = cx - dw; x <= cx + dw; x++) {
-            if (y > baseY - 3) setDot(x, y, '#a65d24');
-            else setDot(x, y, glowOn ? (((x + y) & 1) ? '#ffd678' : '#b87d32') : '#211d19');
-          }
-        }
+        if (rNorm === 0) drawDoorOpening(cx, 68, baseY + 4, 15, 0);
+        else if (rNorm === 1) drawDoorOpening(cx + 26, 68, baseY + 2, 13, 6);
+        else if (rNorm === 3) drawDoorOpening(cx - 26, 68, baseY + 2, 13, -6);
+        else drawRearStormDetail(cx, 54, baseY + 3);
         g.fillStyle = '#b02a21';
-        g.fillRect(cx - 24, 82, 4, 2);
+        g.fillRect(cx + (rNorm === 3 ? 18 : -24), 82, 4, 2);
       }
 
       // 팽팽한 가이라인 & 단조 펙
@@ -369,7 +407,7 @@
     }
 
     // ========================================================================
-    // 2. 매니악 개라지 브랜드 & 실존 캠핑 장비 아이소메트릭 도트 렌더링
+    // 2. 매니악 개라지 브랜드 & 실존 캠핑 장비 4방향(상·하·좌·우) 도트 렌더링!
     // ========================================================================
     drawPlacedGear(ctx, world, g, infoOrTime, maybeTime) {
       let info = infoOrTime;
@@ -380,6 +418,7 @@
       }
       if (!info) return;
 
+      const rot = (((g.rot || 0) % 4) + 4) % 4; // 0:남(하), 1:동(우), 2:북(상), 3:서(좌)
       const isNight = world.isNightTime();
       const sleepingHere = world.state.player.pose === 'sleep' && world.state.player.seatedUid === g.uid;
       const skinId = g.skinId || world.state.activeTentSkin || 'sand_tan';
@@ -389,10 +428,16 @@
       ctx.imageSmoothingEnabled = false;
 
       // 디아블로풍 45도 사선 장그림자
-      drawIsoCastShadow(ctx, info.radius * 1.12, info.radius * 0.44, info.category === 'shelter' ? 36 : 14);
+      const rxShadow = (rot === 1 || rot === 3) && (info.id === 'wood_table' || info.id === 'windscreen')
+        ? info.radius * 0.72
+        : info.radius * 1.12;
+      const ryShadow = (rot === 1 || rot === 3) && (info.id === 'wood_table' || info.id === 'windscreen')
+        ? info.radius * 0.68
+        : info.radius * 0.44;
+      drawIsoCastShadow(ctx, rxShadow, ryShadow, info.category === 'shelter' ? 36 : 14);
 
       if (info.category === 'shelter') {
-        const bmp = this._getTentCanvas(info.id, skinId, isNight || sleepingHere);
+        const bmp = this._getTentCanvas(info.id, skinId, isNight || sleepingHere, rot);
         const dw = Math.round(bmp.width * P);
         const dh = Math.round(bmp.height * P);
         ctx.drawImage(bmp, Math.round(-dw / 2), Math.round(-dh + 22), dw, dh);
@@ -407,124 +452,181 @@
         return;
       }
 
-      switch (info.id) {
-        case 'low_chair': {
-          // 헬리녹스 택티컬 체어원 (2:1 아이소메트릭 3/4 사선 뷰)
-          px(ctx, -9, -2, 2, 6, '#384047');
-          px(ctx, 6, -1, 2, 6, '#212529');
-          px(ctx, -5, 0, 10, 1, '#38b6ff');
-          px(ctx, -11, -19, 20, 16, '#1a1c1f');
-          px(ctx, -10, -18, 12, 14, '#9c886b'); // 밝은 좌측면
-          px(ctx, 2, -17, 6, 13, '#6e5f49');    // 그늘진 우측면
-          px(ctx, -2, -17, 4, 1, '#38b6ff');
-          break;
-        }
-        case 'kermit_chair': {
-          // 커밋체어 월넛 + BGO/나탈 스트라이프 시트 (아이소메트릭 각도)
-          px(ctx, -11, -22, 2, 26, '#3d2312');
-          px(ctx, 8, -21, 2, 26, '#29170b');
-          px(ctx, -10, -24, 19, 2, '#59341b');
-          px(ctx, -13, -12, 4, 2, '#6e4223');
-          px(ctx, 8, -11, 4, 2, '#4f2e18');
-          px(ctx, -8, -20, 16, 9, '#9e8460');
-          px(ctx, -4, -20, 4, 9, '#8c3123'); // 나탈 레트로 센터 스트라이프!
-          px(ctx, -8, -9, 16, 5, '#786346');
-          px(ctx, -11, -8, 2, 2, '#e6b845'); // 황동 브라켓 광택
-          px(ctx, 8, -7, 2, 2, '#c2952d');
-          break;
-        }
-        case 'snowpeak_low30': {
-          px(ctx, -10, -3, 2, 8, '#868e96');
-          px(ctx, 8, -2, 2, 8, '#495057');
-          px(ctx, -10, -25, 20, 20, '#262420');
-          px(ctx, -9, -24, 12, 17, '#4f4b3e');
-          px(ctx, 3, -23, 6, 16, '#36332a');
-          px(ctx, -13, -12, 4, 2, '#cfa86b'); // 대나무 암레스트
-          px(ctx, 9, -11, 4, 2, '#9e7e4d');
-          break;
-        }
-        case 'coleman_lay': {
-          px(ctx, -10, -3, 2, 8, '#1f2224');
-          px(ctx, 8, -2, 2, 8, '#141618');
-          px(ctx, -11, -28, 22, 23, '#222b1e');
-          px(ctx, -10, -27, 13, 6, '#495c40');
-          px(ctx, -10, -20, 13, 13, '#3b4a34');
-          px(ctx, 3, -26, 7, 19, '#293324');
-          break;
-        }
-        case 'helinox_savannah': {
+      // 4방향 체어 공통 도트 렌더러 (0:정면, 1:우측면, 2:후면 등받이, 3:좌측면)
+      const drawChair4Dir = (cfg) => {
+        if (cfg.rocker) {
           const rock = Math.sin(time * 2.3) * 0.035;
           ctx.rotate(rock);
-          px(ctx, -13, 3, 26, 2, '#adb5bd');
-          px(ctx, -12, -29, 24, 24, '#16181c');
-          px(ctx, -10, -28, 14, 6, '#3e4552');
-          px(ctx, -10, -20, 14, 13, '#2b3038');
-          px(ctx, 4, -27, 6, 20, '#1d2026');
-          break;
         }
+        if (rot === 0) {
+          // ⬇ 남쪽(정면): 등받이 안쪽 + 앞으로 돌출된 좌판 + 양쪽 암레스트
+          px(ctx, -9, -1, 2, 6, cfg.legL);
+          px(ctx, 7, -1, 2, 6, cfg.legR);
+          if (cfg.rocker) px(ctx, -11, 4, 22, 2, '#adb5bd');
+          px(ctx, -10, -cfg.h, 20, cfg.h - 4, cfg.edge);
+          px(ctx, -9, -cfg.h + 1, 11, cfg.h - 8, cfg.seatHi);
+          px(ctx, 2, -cfg.h + 1, 7, cfg.h - 8, cfg.seatShade);
+          if (cfg.stripe) px(ctx, -2, -cfg.h + 1, 4, cfg.h - 8, cfg.stripe);
+          // 앞으로 펼쳐진 좌판
+          px(ctx, -10, -7, 20, 5, cfg.seatShade);
+          px(ctx, -9, -8, 18, 4, cfg.seatHi);
+          if (cfg.arm) {
+            px(ctx, -12, -12, 3, 6, cfg.arm);
+            px(ctx, 9, -12, 3, 6, cfg.armShade || cfg.arm);
+          }
+          if (cfg.accent) px(ctx, -3, -cfg.h + 1, 6, 1, cfg.accent);
+        } else if (rot === 2) {
+          // ⬆ 북쪽(후면): 등받이 뒷면 프레임·몰리 웨빙·월넛 가로대가 정면으로 보임!
+          px(ctx, -9, -2, 2, 7, cfg.legL);
+          px(ctx, 7, -2, 2, 7, cfg.legR);
+          if (cfg.rocker) px(ctx, -11, 4, 22, 2, '#868e96');
+          if (cfg.arm) {
+            px(ctx, -12, -13, 3, 4, cfg.arm);
+            px(ctx, 9, -13, 3, 4, cfg.armShade || cfg.arm);
+          }
+          px(ctx, -10, -cfg.h, 20, cfg.h - 2, cfg.edge);
+          px(ctx, -9, -cfg.h + 1, 10, cfg.h - 4, cfg.backMain || cfg.seatShade);
+          px(ctx, 1, -cfg.h + 1, 8, cfg.h - 4, cfg.backDark || cfg.edge);
+          // 후면 스파인 프레임 또는 벨크로/월넛 디테일
+          px(ctx, -1, -cfg.h + 2, 2, cfg.h - 4, cfg.legL);
+          px(ctx, -6, -cfg.h + 5, 12, 2, cfg.accent || cfg.legR);
+        } else {
+          // ➡ 동쪽(rot=1) / ⬅ 서쪽(rot=3): 등받이와 좌판이 좌우 측면 실루엣으로 선명히 구분!
+          const s = rot === 1 ? 1 : -1;
+          const backX = s > 0 ? -10 : 5;
+          const seatX = s > 0 ? -8 : -9;
+          px(ctx, -8, -1, 2, 6, cfg.legL);
+          px(ctx, 6, -1, 2, 6, cfg.legR);
+          if (cfg.rocker) px(ctx, -13, 4, 26, 2, '#adb5bd');
+          // 경사진 측면 등받이 기둥
+          px(ctx, backX, -cfg.h, 5, cfg.h - 2, cfg.edge);
+          px(ctx, backX + 1, -cfg.h + 1, 3, cfg.h - 4, s > 0 ? cfg.seatHi : cfg.seatShade);
+          // 수평 좌판
+          px(ctx, seatX, -9, 17, 5, cfg.edge);
+          px(ctx, seatX + 1, -9, 15, 3, cfg.seatHi);
+          if (cfg.stripe) px(ctx, seatX + 5, -9, 4, 3, cfg.stripe);
+          if (cfg.arm) {
+            px(ctx, -7, -14, 14, 2, cfg.arm);
+            if (cfg.brass) px(ctx, s > 0 ? -8 : 6, -9, 2, 2, '#e6b845');
+          }
+        }
+      };
+
+      switch (info.id) {
+        case 'low_chair':
+          drawChair4Dir({
+            h: 20, legL: '#384047', legR: '#212529', edge: '#1a1c1f',
+            seatHi: '#9c886b', seatShade: '#6e5f49', backMain: '#594d3b', backDark: '#3b3327',
+            accent: '#38b6ff'
+          });
+          break;
+        case 'kermit_chair':
+          drawChair4Dir({
+            h: 22, legL: '#4a2b16', legR: '#2e1a0d', edge: '#29170b',
+            seatHi: '#9e8460', seatShade: '#786346', backMain: '#6e5a3f', backDark: '#473927',
+            stripe: '#8c3123', arm: '#6e4223', armShade: '#4f2e18', accent: '#59341b', brass: true
+          });
+          break;
+        case 'snowpeak_low30':
+          drawChair4Dir({
+            h: 24, legL: '#868e96', legR: '#495057', edge: '#262420',
+            seatHi: '#4f4b3e', seatShade: '#36332a', backMain: '#38352c', backDark: '#24221c',
+            arm: '#cfa86b', armShade: '#9e7e4d'
+          });
+          break;
+        case 'coleman_lay':
+          drawChair4Dir({
+            h: 27, legL: '#2b3035', legR: '#181a1d', edge: '#1b2418',
+            seatHi: '#495c40', seatShade: '#2f3d29', backMain: '#33422d', backDark: '#20291c',
+            arm: '#2b3035', armShade: '#1a1d20', accent: '#5c7350'
+          });
+          break;
+        case 'helinox_savannah':
+          drawChair4Dir({
+            h: 28, legL: '#868e96', legR: '#495057', edge: '#16181c',
+            seatHi: '#3e4552', seatShade: '#262b33', backMain: '#252a33', backDark: '#171a20',
+            arm: '#2b3038', rocker: true, accent: '#adb5bd'
+          });
+          break;
         case 'camping_cot':
         case 'hammock': {
-          // 아이소메트릭 사선 야전침대 (헬리녹스 택티컬 코트원)
-          [-20, 0, 18].forEach((lx) => px(ctx, lx, 0, 2, 5, '#181a1d'));
+          // 4방향 야전침대 (0/2: SW-NE 사선 + 베개 좌/우 전환, 1/3: NW-SE 직교 사선 + 베개 상/하 전환!)
+          [-18, 0, 18].forEach((lx) => px(ctx, lx, 0, 2, 5, '#181a1d'));
           ctx.fillStyle = '#6e5c42';
           ctx.beginPath();
-          ctx.moveTo(-42, -6); ctx.lineTo(28, -14); ctx.lineTo(42, -4); ctx.lineTo(-28, 4);
+          if (rot === 0 || rot === 2) {
+            ctx.moveTo(-40, -5); ctx.lineTo(28, -14); ctx.lineTo(40, -4); ctx.lineTo(-28, 5);
+          } else {
+            ctx.moveTo(-40, -13); ctx.lineTo(-26, -21); ctx.lineTo(40, -3); ctx.lineTo(26, 5);
+          }
           ctx.closePath();
           ctx.fill();
           ctx.strokeStyle = '#292218';
           ctx.lineWidth = 1.5;
           ctx.stroke();
-          px(ctx, -23, -9, 9, 4, '#434f3a');
+          // 회전 방향에 따른 택티컬 필로우(베개) 위치
+          if (rot === 0) px(ctx, -24, -8, 9, 4, '#434f3a');
+          else if (rot === 2) px(ctx, 16, -12, 9, 4, '#434f3a');
+          else if (rot === 1) px(ctx, -26, -16, 9, 4, '#434f3a');
+          else px(ctx, 16, -5, 9, 4, '#434f3a');
           break;
         }
 
-        // --- 매니악 화로대 & 난로 4종 ---
+        // --- 매니악 화로대 & 난로 4종 (4방향 회전 지원!) ---
         case 'solo_firepit': {
-          // 피코그릴 398 + 아시모크래프트 부지깽이 + 참나무 그루터기
-          px(ctx, 18, -6, 10, 9, '#3d2817');
-          px(ctx, 18, -6, 5, 9, '#543821');
-          px(ctx, 18, -8, 10, 2, '#bfa078');
-          px(ctx, 22, -16, 2, 9, '#734a28');
-          px(ctx, 20, -13, 5, 3, '#adb5bd');
-          // 아시모크래프트 부지깽이
-          px(ctx, -22, 4, 12, 1, '#495057');
-          px(ctx, -25, 4, 4, 2, '#8c5832');
+          const stOffsets = [[18, -6], [-26, -6], [-26, -12], [18, -12]];
+          const [sx, sy] = stOffsets[rot];
+          px(ctx, sx, sy, 10, 9, '#3d2817');
+          px(ctx, sx, sy, 5, 9, '#543821');
+          px(ctx, sx, sy - 2, 10, 2, '#bfa078');
+          px(ctx, sx + 4, sy - 10, 2, 9, '#734a28');
+          px(ctx, sx + 2, sy - 7, 5, 3, '#adb5bd');
+
+          const pkX = rot === 1 || rot === 2 ? 12 : -24;
+          px(ctx, pkX, 4, 12, 1, '#495057');
+          px(ctx, pkX - 3, 4, 4, 2, '#8c5832');
 
           ctx.strokeStyle = '#adb5bd';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(-18, 7); ctx.lineTo(13, -10);
-          ctx.moveTo(18, 7); ctx.lineTo(-13, -10);
+          ctx.moveTo(-16, 7); ctx.lineTo(13, -10);
+          ctx.moveTo(16, 7); ctx.lineTo(-13, -10);
           ctx.stroke();
-          px(ctx, -14, -7, 28, 4, '#868e96');
-          px(ctx, -14, -8, 16, 2, '#ced4da');
-          px(ctx, -11, -11, 22, 4, '#3d2616');
+          if (rot === 0 || rot === 2) {
+            px(ctx, -14, -7, 28, 4, '#868e96');
+            px(ctx, -14, -8, 16, 2, '#ced4da');
+            px(ctx, -11, -11, 22, 4, '#3d2616');
+          } else {
+            px(ctx, -10, -10, 20, 7, '#868e96');
+            px(ctx, -10, -11, 10, 2, '#ced4da');
+            px(ctx, -7, -12, 14, 5, '#3d2616');
+          }
           if (g.lit) {
-            px(ctx, -8, -8, 16, 2, '#ff4500');
+            px(ctx, -7, -8, 14, 2, '#ff4500');
             this._drawPixelFlame(ctx, 0, -18, Math.min(1.15, 0.55 + (g.fuel || 40) / 95), g.flameType || 'warm', time);
           }
           break;
         }
         case 'sanzoku_mouncol': {
-          // 산조쿠마운틴 마운콜 오르테가 흑피철 화로 (밤에 바닥과 몸통에 오르테가 문양 발광!!)
           if (g.lit) {
             ctx.fillStyle = 'rgba(255, 130, 40, 0.25)';
             for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
-              ctx.fillRect(Math.cos(a) * 28 - 3, 4 + Math.sin(a) * 12, 6, 3);
+              const ang = a + rot * 0.4;
+              ctx.fillRect(Math.cos(ang) * 28 - 3, 4 + Math.sin(ang) * 12, 6, 3);
             }
           }
-          // 스파이크 철제 다리 3개
           px(ctx, -13, -1, 2, 8, '#1a1918');
-          px(ctx, 0, 1, 2, 8, '#1a1918');
+          px(ctx, rot % 2 === 0 ? 0 : -3, 1, 2, 8, '#1a1918');
           px(ctx, 12, -1, 2, 8, '#1a1918');
-          // 묵직한 원통형 흑피철 바디
           px(ctx, -16, -15, 32, 15, '#1f1d1b');
           px(ctx, -15, -14, 16, 13, '#2e2b28');
-          // 타공된 오르테가 기하학 문양 (불 켜지면 선명한 호박빛 투과!)
           const patCol = g.lit ? '#ff922b' : '#121110';
-          [-10, -3, 4, 10].forEach((ox) => {
-            px(ctx, ox, -10, 3, 1, patCol);
-            px(ctx, ox + 1, -12, 1, 5, patCol);
+          const shift = (rot - 1) * 2;
+          [-10 + shift, -3 + shift, 4 + shift, 9].forEach((ox) => {
+            if (ox >= -13 && ox <= 11) {
+              px(ctx, ox, -10, 3, 1, patCol);
+              px(ctx, ox + 1, -12, 1, 5, patCol);
+            }
           });
           if (g.lit) {
             this._drawPixelFlame(ctx, 0, -21, Math.min(1.25, 0.60 + (g.fuel || 50) / 90), g.flameType || 'warm', time);
@@ -532,12 +634,11 @@
           break;
         }
         case 'hex_firepit': {
-          // 솔로스토브 레인저 2.0 (브러쉬드 스텐 원통 + 상단 2차 연소 에어홀 링!)
           px(ctx, -14, -17, 28, 19, '#6c757d');
           px(ctx, -13, -16, 15, 17, '#ced4da');
           px(ctx, 2, -16, 11, 17, '#868e96');
           px(ctx, -14, -18, 28, 2, '#f1f3f5');
-          for (let hx = -11; hx <= 10; hx += 4) {
+          for (let hx = -11 + (rot % 2); hx <= 10; hx += 4) {
             px(ctx, hx, -2, 2, 1, '#212529');
             px(ctx, hx, -15, 2, 1, g.lit ? '#ffd43b' : '#343a40');
           }
@@ -547,81 +648,169 @@
           break;
         }
         case 'wood_stove': {
-          // 위너웰 노마드 뷰 M 화목난로
-          px(ctx, -14, 0, 2, 6, '#6c757d');
-          px(ctx, 12, 0, 2, 6, '#495057');
-          px(ctx, -21, -18, 42, 2, '#adb5bd');
-          px(ctx, -16, -21, 32, 21, '#343a40');
-          px(ctx, -15, -20, 18, 19, '#5c646b');
-          px(ctx, -12, -15, 16, 9, g.lit ? '#ff6b1a' : '#1b1e21');
-          if (g.lit) {
-            px(ctx, -9, -13, 10, 5, '#ffd43b');
-            px(ctx, -6, -11, 4, 3, '#ffffff');
+          // 위너웰 노마드 뷰 M 화목난로 (4방향 회전: 측면 내열창·전면 화구·연통 위치 회전!)
+          const bodyW = (rot === 1 || rot === 3) ? 24 : 32;
+          const halfB = Math.floor(bodyW / 2);
+          px(ctx, -halfB + 2, 0, 2, 6, '#6c757d');
+          px(ctx, halfB - 4, 0, 2, 6, '#495057');
+          px(ctx, -halfB - 5, -18, bodyW + 10, 2, '#adb5bd'); // 워밍 랙
+          px(ctx, -halfB, -21, bodyW, 21, '#343a40');
+          px(ctx, -halfB + 1, -20, Math.ceil(bodyW * 0.55), 19, '#5c646b');
+
+          if (rot === 0) {
+            // 남향: 대형 측면 내열 유리창 정면 노출 + 우측 연통
+            px(ctx, -12, -15, 16, 9, g.lit ? '#ff6b1a' : '#1b1e21');
+            if (g.lit) {
+              px(ctx, -9, -13, 10, 5, '#ffd43b');
+              px(ctx, -6, -11, 4, 3, '#ffffff');
+            }
+            px(ctx, -9, -28, 7, 7, '#a85824');
+            px(ctx, 7, -80, 4, 59, '#6c757d');
+            px(ctx, 7, -80, 2, 59, '#ced4da');
+            px(ctx, 6, -84, 6, 4, '#343a40');
+          } else if (rot === 2) {
+            // 북향: 스테인리스 후면 방열판 + 좌측 연통
+            px(ctx, -10, -16, 20, 11, '#495057');
+            px(ctx, 3, -28, 7, 7, '#a85824');
+            px(ctx, -10, -80, 4, 59, '#6c757d');
+            px(ctx, -10, -80, 2, 59, '#ced4da');
+            px(ctx, -11, -84, 6, 4, '#343a40');
+          } else {
+            // 동향(rot=1) / 서향(rot=3): 전면 원형 유리 화구 도어 + 후방 연통
+            const s = rot === 1 ? 1 : -1;
+            const doorX = s > 0 ? 1 : -9;
+            const pipeX = s > 0 ? -8 : 5;
+            px(ctx, doorX, -15, 8, 9, g.lit ? '#ff6b1a' : '#1b1e21');
+            if (g.lit) px(ctx, doorX + 2, -13, 4, 5, '#ffd43b');
+            px(ctx, s > 0 ? 2 : -8, -28, 6, 7, '#a85824');
+            px(ctx, pipeX, -80, 4, 59, '#6c757d');
+            px(ctx, pipeX, -80, 2, 59, '#ced4da');
+            px(ctx, pipeX - 1, -84, 6, 4, '#343a40');
           }
-          px(ctx, -9, -28, 7, 7, '#a85824'); // 구리 포트
-          px(ctx, 7, -80, 4, 59, '#6c757d');
-          px(ctx, 7, -80, 2, 59, '#ced4da');
-          px(ctx, 6, -84, 6, 4, '#343a40');
           break;
         }
 
         case 'wood_table': {
-          // 스노우피크 IGT 블랙 + 소토 ST-310 + 옆에 놓인 탄 컬러 YETI 툰드라 45 하드쿨러!
-          px(ctx, -22, -6, 2, 11, '#212529');
-          px(ctx, 14, -6, 2, 11, '#212529');
-          px(ctx, -24, -15, 40, 7, '#1e2124'); // IGT 블랙 레일
-          px(ctx, -22, -16, 24, 6, '#9e7c4f'); // 월넛/뱀부 유닛
-          px(ctx, 3, -15, 11, 4, '#495057');   // 소토 ST-310 버너
-          px(ctx, -12, -22, 4, 6, '#3b2b20');  // 코만단테 C40 그라인더!
-          // 우측 YETI 툰드라 45 로토몰드 하드쿨러 (아이코닉 T-래치 고무 잠금쇠 디테일!)
-          px(ctx, 19, -12, 18, 13, '#8c7658');
-          px(ctx, 19, -13, 18, 4, '#cbb28c');
-          px(ctx, 22, -9, 2, 4, '#1a1c1e'); // 예티 T-래치
-          px(ctx, 32, -9, 2, 4, '#1a1c1e');
-          px(ctx, 25, -7, 6, 2, '#f8f9fa'); // YETI 명판
+          // 스노우피크 IGT 블랙 + 소토 ST-310 + 탄 컬러 YETI 툰드라 45 (4방향 배치!)
+          if (rot === 0 || rot === 2) {
+            const flip = rot === 2 ? -1 : 1;
+            const tblX = flip > 0 ? -24 : -16;
+            const clrX = flip > 0 ? 19 : -37;
+            px(ctx, tblX + 2, -6, 2, 11, '#212529');
+            px(ctx, tblX + 36, -6, 2, 11, '#212529');
+            px(ctx, tblX, -15, 40, 7, '#1e2124');
+            px(ctx, tblX + (flip > 0 ? 2 : 14), -16, 24, 6, '#9e7c4f');
+            px(ctx, tblX + (flip > 0 ? 27 : 2), -15, 11, 4, '#495057');
+            px(ctx, tblX + 12, -22, 4, 6, '#3b2b20');
+            // YETI 쿨러
+            px(ctx, clrX, -12, 18, 13, '#8c7658');
+            px(ctx, clrX, -13, 18, 4, '#cbb28c');
+            if (rot === 0) {
+              px(ctx, clrX + 3, -9, 2, 4, '#1a1c1e');
+              px(ctx, clrX + 13, -9, 2, 4, '#1a1c1e');
+              px(ctx, clrX + 6, -7, 6, 2, '#f8f9fa');
+            } else {
+              px(ctx, clrX + 3, -10, 12, 2, '#495057'); // 후면 힌지
+            }
+          } else {
+            // 동/서 세로(남-북 축) IGT 키친 배치!
+            px(ctx, -11, -4, 2, 10, '#212529');
+            px(ctx, 9, -4, 2, 10, '#212529');
+            px(ctx, -12, -24, 24, 20, '#1e2124');
+            px(ctx, -10, -23, 20, 11, '#9e7c4f');
+            px(ctx, -8, -11, 16, 5, '#495057');
+            px(ctx, rot === 1 ? -4 : 1, -28, 4, 6, '#3b2b20');
+            const cyOff = rot === 1 ? 5 : -34;
+            px(ctx, -9, cyOff, 18, 11, '#8c7658');
+            px(ctx, -9, cyOff - 1, 18, 3, '#cbb28c');
+            px(ctx, -2, cyOff + 4, 5, 2, '#f8f9fa');
+          }
           break;
         }
         case 'windscreen': {
-          [-26, 0, 26].forEach((pxX) => px(ctx, pxX, -24, 2, 28, '#868e96'));
+          // 미니멀웍스 울타리 진막 캔버스 윈드스크린 (상·하·좌·우 4방향 방풍벽!)
           ctx.fillStyle = '#384034';
-          ctx.beginPath();
-          ctx.moveTo(-39, 5); ctx.lineTo(-39, -30); ctx.lineTo(0, -36); ctx.lineTo(39, -30); ctx.lineTo(39, 5); ctx.lineTo(0, -1);
-          ctx.closePath();
-          ctx.fill();
+          ctx.strokeStyle = '#1e241b';
+          ctx.lineWidth = 1.5;
+          if (rot === 0) {
+            [-26, 0, 26].forEach((pxX) => px(ctx, pxX, -24, 2, 28, '#868e96'));
+            ctx.beginPath();
+            ctx.moveTo(-39, 5); ctx.lineTo(-39, -28); ctx.lineTo(0, -35); ctx.lineTo(39, -28); ctx.lineTo(39, 5); ctx.lineTo(0, -2);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          } else if (rot === 2) {
+            [-26, 0, 26].forEach((pxX) => px(ctx, pxX, -22, 2, 28, '#868e96'));
+            ctx.fillStyle = '#495443';
+            ctx.beginPath();
+            ctx.moveTo(-39, -2); ctx.lineTo(-39, -34); ctx.lineTo(0, -26); ctx.lineTo(39, -34); ctx.lineTo(39, -2); ctx.lineTo(0, 6);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          } else {
+            const s = rot === 1 ? 1 : -1;
+            ctx.fillStyle = s > 0 ? '#495443' : '#333b2f';
+            ctx.beginPath();
+            ctx.moveTo(-16 * s, -40);
+            ctx.lineTo(14 * s, -22);
+            ctx.lineTo(14 * s, 10);
+            ctx.lineTo(-16 * s, -8);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+            px(ctx, -11 * s, -28, 2, 24, '#868e96');
+            px(ctx, 9 * s, -15, 2, 25, '#868e96');
+          }
           break;
         }
         case 'miyabi_38': {
-          // 38explore 미야비(38灯) + 제로레기 미니 삼각대
           ctx.strokeStyle = '#212529';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(0, -8); ctx.lineTo(-6, 4);
           ctx.moveTo(0, -8); ctx.lineTo(6, 4);
-          ctx.moveTo(0, -8); ctx.lineTo(0, 5);
+          ctx.moveTo(0, -8); ctx.lineTo((rot - 1.5) * 1.5, 5);
           ctx.stroke();
           px(ctx, -3, -21, 6, 13, '#1c1e21');
           px(ctx, -2, -19, 4, 9, '#ffdf80');
-          px(ctx, -1, -17, 2, 5, '#ffffff');
+          px(ctx, -1 + (rot === 1 ? 1 : (rot === 3 ? -1 : 0)), -17, 2, 5, '#ffffff');
           break;
         }
         case 'brass_lantern': {
-          // 산조쿠마운틴 쇼크(Shock) 사슴뿔 단조 행어 + 이와타덴키 크러쉬아이스 앰버 호롱!
-          px(ctx, -4, -44, 2, 48, '#1d1e21');
-          px(ctx, -10, -40, 6, 2, '#1d1e21'); // 보조 뿔 후크
-          px(ctx, -4, -44, 12, 2, '#1d1e21');
-          px(ctx, 6, -42, 1, 4, '#495057');
-          // 보석처럼 다각 커팅된 크러쉬아이스 앰버 글로브!
-          px(ctx, 3, -38, 7, 3, '#b8862d');
-          px(ctx, 3, -35, 7, 9, '#f59f00');
-          px(ctx, 4, -34, 5, 7, '#ffe066');
-          px(ctx, 5, -32, 3, 3, '#ffffff');
-          px(ctx, 3, -26, 7, 3, '#8c621f');
+          // 산조쿠 쇼크(Shock) 단조 행어 + 이와타덴키 호롱 (4방향 회전!)
+          const dirSign = rot === 3 ? -1 : (rot === 1 ? 1 : (rot === 2 ? -0.5 : 0.5));
+          const poleX = rot === 3 ? 3 : -4;
+          const lantX = rot === 3 ? -10 : (rot === 0 ? -1 : (rot === 2 ? -2 : 3));
+          px(ctx, poleX, -44, 2, 48, '#1d1e21');
+          if (rot === 1 || rot === 3) {
+            const s = rot === 1 ? 1 : -1;
+            px(ctx, poleX - (s > 0 ? 6 : -2), -40, 6, 2, '#1d1e21');
+            px(ctx, s > 0 ? poleX : poleX - 10, -44, 12, 2, '#1d1e21');
+          } else {
+            px(ctx, -7, -41, 14, 2, '#1d1e21');
+          }
+          px(ctx, lantX + 3, -42, 1, 4, '#495057');
+          if (rot === 2) {
+            // 북향 시 철제 폴대가 호롱 앞에 서 있는 레이어링 표현
+            px(ctx, lantX, -38, 7, 3, '#b8862d');
+            px(ctx, lantX, -35, 7, 9, '#f59f00');
+            px(ctx, lantX + 1, -34, 5, 7, '#ffe066');
+            px(ctx, lantX, -26, 7, 3, '#8c621f');
+            px(ctx, -1, -44, 2, 48, '#1d1e21');
+          } else {
+            px(ctx, lantX, -38, 7, 3, '#b8862d');
+            px(ctx, lantX, -35, 7, 9, '#f59f00');
+            px(ctx, lantX + 1, -34, 5, 7, '#ffe066');
+            px(ctx, lantX + 2 + Math.round(dirSign * 0.5), -32, 3, 3, '#ffffff');
+            px(ctx, lantX, -26, 7, 3, '#8c621f');
+          }
           break;
         }
         case 'petromax_hk500': {
           px(ctx, -7, -9, 14, 8, '#a67b21');
           px(ctx, -5, -8, 8, 6, '#e0b445');
-          px(ctx, 4, -7, 2, 3, '#c92a2a');
+          // 회전 각도에 따라 붉은 압력 게이지 노브 위치 이동
+          if (rot !== 2) {
+            const gx = rot === 0 ? 0 : (rot === 1 ? 4 : -6);
+            px(ctx, gx, -7, 2, 3, '#c92a2a');
+          }
           px(ctx, -5, -22, 10, 13, '#fff9db');
           px(ctx, -3, -20, 6, 9, '#ffffff');
           px(ctx, -12, -25, 24, 3, '#cfa034');
@@ -629,25 +818,46 @@
           break;
         }
         case 'string_garland': {
-          // 네루디자인 후타마타 황동 쌍호롱 + 에디슨 스트링 가랜드
-          px(ctx, -36, -54, 2, 58, '#4a3320');
-          px(ctx, 34, -54, 2, 58, '#4a3320');
-          ctx.strokeStyle = 'rgba(215, 198, 168, 0.78)';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(-53, -78); ctx.quadraticCurveTo(0, -54, 53, -78);
-          ctx.stroke();
-          for (let i = -4; i <= 4; i++) {
-            const lx = i * 12;
-            const ly = -66 + (16 - i * i) * 0.48;
-            ctx.fillStyle = i % 2 === 0 ? '#ffe599' : '#f5b855';
+          // 네루디자인 후타마타 & 에디슨 스트링 가랜드 (가로형 vs 세로 대각선형!)
+          if (rot === 0 || rot === 2) {
+            px(ctx, -36, -54, 2, 58, '#4a3320');
+            px(ctx, 34, -54, 2, 58, '#4a3320');
+            ctx.strokeStyle = 'rgba(215, 198, 168, 0.78)';
+            ctx.lineWidth = 1.4;
             ctx.beginPath();
-            ctx.arc(lx, ly + 1, 2.8, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.moveTo(-53, -78); ctx.quadraticCurveTo(0, -54, 53, -78);
+            ctx.stroke();
+            for (let i = -4; i <= 4; i++) {
+              const lx = i * 12;
+              const ly = -66 + (16 - i * i) * 0.48;
+              ctx.fillStyle = (i + rot) % 2 === 0 ? '#ffe599' : '#f5b855';
+              ctx.beginPath();
+              ctx.arc(lx, ly + 1, 2.8, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            const s = rot === 1 ? 1 : -1;
+            px(ctx, -16 * s, -68, 2, 56, '#4a3320');
+            px(ctx, 14 * s, -46, 2, 54, '#4a3320');
+            ctx.strokeStyle = 'rgba(215, 198, 168, 0.78)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(-24 * s, -98); ctx.quadraticCurveTo(0, -64, 22 * s, -66);
+            ctx.stroke();
+            for (let i = -3; i <= 3; i++) {
+              const t = (i + 3) / 6;
+              const lx = (-22 * (1 - t) + 20 * t) * s;
+              const ly = -94 * (1 - t) - 64 * t + Math.sin(t * Math.PI) * 12;
+              ctx.fillStyle = i % 2 === 0 ? '#ffe599' : '#f5b855';
+              ctx.beginPath();
+              ctx.arc(lx, ly, 2.8, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
           break;
         }
         case 'telescope': {
+          // 빅센 천체망원경 4방향 밤하늘 지향 각도!
           ctx.strokeStyle = '#adb5bd';
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -657,7 +867,9 @@
           ctx.stroke();
           ctx.save();
           ctx.translate(0, -26);
-          ctx.rotate(-0.52);
+          if (rot === 2 || rot === 3) ctx.scale(-1, 1);
+          const tilt = (rot === 0 || rot === 3) ? -0.35 : -0.68;
+          ctx.rotate(tilt);
           px(ctx, -12, -4, 26, 6, '#e9ecef');
           px(ctx, 13, -5, 5, 8, '#1a1d20');
           px(ctx, 14, -4, 2, 6, '#3bc9db');
@@ -672,7 +884,7 @@
           ctx.strokeStyle = 'rgba(185, 103, 255, 0.72)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.ellipse(0, 0, 14, 5, Math.sin(time * 2) * 0.35, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, 14, 5, Math.sin(time * 2) * 0.35 + rot * 0.78, 0, Math.PI * 2);
           ctx.stroke();
           px(ctx, -5, -5, 10, 10, '#2bb890');
           px(ctx, -3, -3, 6, 6, '#c3fae8');
@@ -680,12 +892,23 @@
           break;
         }
         case 'rtx5090_rig': {
-          px(ctx, -16, -8, 32, 8, '#181a1d');
-          px(ctx, -14, -18, 28, 11, '#2b3035');
-          px(ctx, -13, -17, 11, 9, '#121416');
-          px(ctx, 2, -17, 11, 9, '#121416');
           const rgbCol = Math.floor(time * 4) % 2 === 0 ? '#74b816' : '#2bb890';
-          px(ctx, -12, -19, 24, 2, rgbCol);
+          if (rot === 0 || rot === 2) {
+            px(ctx, -16, -8, 32, 8, '#181a1d');
+            px(ctx, -14, -18, 28, 11, '#2b3035');
+            if (rot === 0) {
+              px(ctx, -13, -17, 11, 9, '#121416');
+              px(ctx, 2, -17, 11, 9, '#121416');
+            } else {
+              px(ctx, -12, -16, 24, 7, '#343a40'); // 후면 백플레이트
+            }
+            px(ctx, -12, -19, 24, 2, rgbCol);
+          } else {
+            px(ctx, -9, -8, 18, 10, '#181a1d');
+            px(ctx, -7, -20, 14, 13, '#2b3035');
+            px(ctx, -5, -18, 10, 9, '#121416');
+            px(ctx, -6, -21, 12, 2, rgbCol);
+          }
           break;
         }
         default:
@@ -717,8 +940,26 @@
       ctx.restore();
     }
 
+    // 8방향 인덱스(0:S, 1:SE, 2:E, 3:NE, 4:N, 5:NW, 6:W, 7:SW) -> 5종 해부학 뷰 + 좌우 대칭 해석
+    _resolveDir8(dir, fallbackFacing = 1) {
+      const d = typeof dir === 'number'
+        ? (((Math.round(dir) % 8) + 8) % 8)
+        : (fallbackFacing < 0 ? 6 : 2);
+      switch (d) {
+        case 0: return { d, view: 'S', flipX: 1 };
+        case 1: return { d, view: 'SE', flipX: 1 };
+        case 2: return { d, view: 'E', flipX: 1 };
+        case 3: return { d, view: 'NE', flipX: 1 };
+        case 4: return { d, view: 'N', flipX: 1 };
+        case 5: return { d, view: 'NE', flipX: -1 };
+        case 6: return { d, view: 'E', flipX: -1 };
+        case 7: return { d, view: 'SE', flipX: -1 };
+        default: return { d: 0, view: 'S', flipX: 1 };
+      }
+    }
+
     // ========================================================================
-    // 3. 디아블로풍 6등신 리얼 인체 비례 주인공 (~84px · 짙은 명암 & 사선 장그림자!)
+    // 3. 디아블로풍 6등신 8방향 다각도 리얼 주인공 (정면·3/4앞·측면·3/4뒤·완전뒷모습!)
     // ========================================================================
     drawProtagonist(ctx, world, time) {
       const pl = world.state.player;
@@ -730,6 +971,9 @@
       const isFish = pl.pose === 'fish';
       const hurtFlash = (world.hurtFlashTimer || 0) > 0 && Math.floor(time * 20) % 2 === 0;
 
+      const { view, flipX } = this._resolveDir8(pl.dir, pl.facing || 1);
+      const isBack = view === 'N' || view === 'NE';
+
       const stride = isWalk ? Math.sin(time * 9.8) : 0;
       const bob = isWalk ? Math.abs(Math.sin(time * 9.8)) * 1.4 : 0;
       const breath = Math.sin(time * 2.2) > 0.2 ? 0 : 0.5;
@@ -739,15 +983,13 @@
       ctx.translate(Math.round(pl.x), Math.round(pl.y));
       ctx.imageSmoothingEnabled = false;
 
-      // 디아블로풍 길게 뻗는 사선 발밑 그림자
       drawIsoCastShadow(ctx, isSit ? 16 : 13, 5.5, 22);
 
       ctx.save();
-      ctx.scale(pl.facing || 1, 1);
+      ctx.scale(flipX, 1);
       if (hurtFlash) ctx.globalAlpha = 0.7;
 
       const oy = -Math.round(bob);
-      // 디아블로풍 사실적 저채도·고명암비 아웃도어 팔레트 (두꺼운 만화 테두리 제거!)
       const C = {
         ao: '#101214',
         hairDark: '#161419',
@@ -763,6 +1005,7 @@
         jacketRim: nearWarm ? '#d98e4c' : '#6c85a1',
         packShade: '#2e271d',
         packMain: '#4a3f2f',
+        packHi: '#63543e',
         pantsAO: '#2b241b',
         pantsShade: '#4a3f31',
         pantsMain: '#695a46',
@@ -774,50 +1017,172 @@
       };
 
       if (isSit) {
-        // 6등신 착석 포즈 (길고 사실적인 허벅지·무릎·종아리 비율)
-        px(ctx, -6, -15, 11, 5, C.pantsShade);
-        px(ctx, -5, -16, 11, 4, C.pantsMain);
-        px(ctx, 4, -16, 5, 12, C.pantsMain);
-        px(ctx, 4, -16, 2, 12, C.pantsHi);
-        px(ctx, 6, -10, 3, 6, C.pantsShade);
-        px(ctx, 4, -4, 9, 4, C.bootMain);
-        px(ctx, 4, -1, 10, 2, C.bootSole);
-        px(ctx, 7, -4, 2, 1, C.bootLace);
+        if (view === 'S') {
+          // ⬇ 정면 착석 (무릎과 부츠가 정면 카메라를 향함 + 시에라컵 파지)
+          px(ctx, -6, -15, 5, 11, C.pantsMain);
+          px(ctx, 1, -15, 5, 11, C.pantsShade);
+          px(ctx, -5, -14, 2, 9, C.pantsHi);
+          px(ctx, -6, -4, 5, 4, C.bootMain);
+          px(ctx, 1, -4, 5, 4, C.bootShade);
+          px(ctx, -6, -1, 5, 2, C.bootSole);
+          px(ctx, 1, -1, 5, 2, C.bootSole);
+          px(ctx, -7, -36 + breath, 14, 21, C.jacketAO);
+          px(ctx, -6, -35 + breath, 12, 19, C.jacketMain);
+          px(ctx, -5, -34 + breath, 4, 15, C.jacketHi);
+          px(ctx, 0, -35 + breath, 1, 18, C.jacketAO); // 중앙 지퍼
+          px(ctx, -8, -33 + breath, 3, 10, C.jacketHi);
+          px(ctx, 5, -33 + breath, 3, 9, C.jacketShade);
+          px(ctx, 2, -28 + breath, 5, 6, '#adb5bd');
+          px(ctx, 3, -27 + breath, 2, 4, '#dee2e6');
+        } else if (view === 'N') {
+          // ⬆ 후면 착석 (의자 등받이 너머로 보이는 뒷모습 어깨·후드·뒷머리!)
+          px(ctx, -6, -14, 5, 9, C.pantsAO);
+          px(ctx, 1, -14, 5, 9, C.pantsAO);
+          px(ctx, -7, -36 + breath, 14, 21, C.jacketAO);
+          px(ctx, -6, -35 + breath, 12, 19, C.jacketShade);
+          px(ctx, -5, -35 + breath, 5, 17, C.jacketMain);
+          px(ctx, -5, -37 + breath, 10, 3, C.jacketAO); // 스톰 후드 칼라
+          px(ctx, 6, -32 + breath, 3, 8, C.jacketShade);
+          px(ctx, 8, -29 + breath, 4, 5, '#adb5bd');
+        } else {
+          // ➡ / ⬅ 측면 착석
+          px(ctx, -6, -15, 11, 5, C.pantsShade);
+          px(ctx, -5, -16, 11, 4, C.pantsMain);
+          px(ctx, 4, -16, 5, 12, C.pantsMain);
+          px(ctx, 4, -16, 2, 12, C.pantsHi);
+          px(ctx, 6, -10, 3, 6, C.pantsShade);
+          px(ctx, 4, -4, 9, 4, C.bootMain);
+          px(ctx, 4, -1, 10, 2, C.bootSole);
+          px(ctx, 7, -4, 2, 1, C.bootLace);
+          px(ctx, -7, -36 + breath, 13, 21, C.jacketAO);
+          px(ctx, -6, -35 + breath, 11, 19, C.jacketMain);
+          px(ctx, -6, -35 + breath, 4, 19, C.jacketShade);
+          px(ctx, 0, -34 + breath, 4, 16, C.jacketHi);
+          px(ctx, 4, -34 + breath, 1, 15, C.jacketRim);
+          px(ctx, -1, -30 + breath, 9, 4, C.jacketHi);
+          px(ctx, 7, -29 + breath, 3, 3, C.skinMid);
+          px(ctx, 10, -31 + breath, 5, 6, '#adb5bd');
+          px(ctx, 11, -30 + breath, 2, 4, '#dee2e6');
+        }
+      } else if (view === 'S') {
+        // --- [정면 S] 양어깨 대칭 재킷 · 양팔 교차 스윙 · 수직 원근 보행 다리 ---
+        const lLift = stride > 0 ? 1.5 : -2.2;
+        const rLift = stride < 0 ? 1.5 : -2.2;
+        // 어깨 뒤로 살짝 보이는 백팩 상단 침낭 매트 롤
+        px(ctx, -7, -47 + oy + breath, 14, 4, '#6e5236');
+        // 양다리 (수직 보행 원근감)
+        px(ctx, -6, -24 + oy, 5, 11, C.pantsMain);
+        px(ctx, -6, -13 + oy + lLift, 5, 9, stride >= 0 ? C.pantsHi : C.pantsShade);
+        px(ctx, -6, -5 + oy + lLift, 5, 4, C.bootMain);
+        px(ctx, -6, -1 + oy + lLift, 5, 2, C.bootSole);
 
-        // 슬림하고 탄탄한 상체 마운틴 재킷
-        px(ctx, -7, -36 + breath, 13, 21, C.jacketAO);
-        px(ctx, -6, -35 + breath, 11, 19, C.jacketMain);
-        px(ctx, -6, -35 + breath, 4, 19, C.jacketShade);
-        px(ctx, 0, -34 + breath, 4, 16, C.jacketHi);
-        px(ctx, 4, -34 + breath, 1, 15, C.jacketRim);
+        px(ctx, 1, -24 + oy, 5, 11, C.pantsShade);
+        px(ctx, 1, -13 + oy + rLift, 5, 9, stride < 0 ? C.pantsHi : C.pantsShade);
+        px(ctx, 1, -5 + oy + rLift, 5, 4, C.bootShade);
+        px(ctx, 1, -1 + oy + rLift, 5, 2, C.bootSole);
 
-        // 팔 & 티타늄 시에라 머그
-        px(ctx, -1, -30 + breath, 9, 4, C.jacketHi);
-        px(ctx, 7, -29 + breath, 3, 3, C.skinMid);
-        px(ctx, 10, -31 + breath, 5, 6, '#adb5bd');
-        px(ctx, 11, -30 + breath, 2, 4, '#dee2e6');
-      } else {
-        // --- 6등신 리얼 성인 보행/기립 해부학 (총 56유닛 = 84px, 머리 9유닛, 상체 21유닛, 다리 26유닛!) ---
-        const lSwing = stride * 5.5;
-        const rSwing = -stride * 5.5;
+        // 대칭 마운틴 재킷 몸통 & 중앙 방수 지퍼 & 양쪽 배낭 멜빵
+        px(ctx, -7, -45 + oy + breath, 14, 21, C.jacketAO);
+        px(ctx, -6, -44 + oy + breath, 12, 19, C.jacketMain);
+        px(ctx, -6, -44 + oy + breath, 5, 15, C.jacketHi);
+        px(ctx, 0, -44 + oy + breath, 1, 19, C.jacketAO);
+        px(ctx, -5, -44 + oy + breath, 2, 13, C.packShade);
+        px(ctx, 3, -44 + oy + breath, 2, 13, C.packShade);
+        px(ctx, -3, -39 + oy + breath, 6, 1, '#d4a84f');
+        px(ctx, -5, -47 + oy + breath, 10, 3, C.jacketShade);
+        // 왼팔
+        const lArmY = Math.round(-stride * 2.5);
+        px(ctx, -9, -43 + oy + lArmY, 3, 14, C.jacketHi);
+        px(ctx, -9, -29 + oy + lArmY, 3, 3, C.skinHi);
+      } else if (view === 'N') {
+        // --- [완전 뒷모습 N] 등 한가운데 메고 있는 사보타 부시크래프트 백팩 & 뒷머리! ---
+        const lLift = stride > 0 ? -2.2 : 1.2;
+        const rLift = stride < 0 ? -2.2 : 1.2;
+        px(ctx, -6, -24 + oy, 5, 11, C.pantsAO);
+        px(ctx, -6, -13 + oy + lLift, 5, 9, C.pantsShade);
+        px(ctx, -6, -5 + oy + lLift, 5, 4, C.bootShade);
+        px(ctx, -6, -1 + oy + lLift, 5, 2, C.bootSole);
+
+        px(ctx, 1, -24 + oy, 5, 11, C.pantsAO);
+        px(ctx, 1, -13 + oy + rLift, 5, 9, C.pantsShade);
+        px(ctx, 1, -5 + oy + rLift, 5, 4, C.bootShade);
+        px(ctx, 1, -1 + oy + rLift, 5, 2, C.bootSole);
+
+        // 양팔 & 등판 재킷
+        const lArmY = Math.round(stride * 2.5);
+        const rArmY = Math.round(-stride * 2.5);
+        px(ctx, -9, -43 + oy + lArmY, 3, 14, C.jacketMain);
+        px(ctx, -9, -29 + oy + lArmY, 3, 3, C.skinShadow);
+        px(ctx, 6, -43 + oy + rArmY, 3, 14, C.jacketShade);
+        px(ctx, 6, -29 + oy + rArmY, 3, 3, C.skinShadow);
+
+        px(ctx, -7, -45 + oy + breath, 14, 21, C.jacketAO);
+        px(ctx, -6, -44 + oy + breath, 12, 19, C.jacketShade);
+        px(ctx, -6, -44 + oy + breath, 5, 19, C.jacketMain);
+        px(ctx, -5, -47 + oy + breath, 10, 3, C.jacketAO);
+
+        // 정중앙 풀 디테일 부시크래프트 백팩 + 상단 블랭킷 롤 + 가죽 버클 스트랩 + 시에라컵
+        px(ctx, -7, -46 + oy + breath, 14, 4, '#6e5236');
+        px(ctx, -6, -42 + oy + breath, 12, 17, C.packShade);
+        px(ctx, -5, -41 + oy + breath, 10, 15, C.packMain);
+        px(ctx, -5, -41 + oy + breath, 4, 14, C.packHi);
+        px(ctx, -4, -42 + oy + breath, 1, 15, '#261b12');
+        px(ctx, 3, -42 + oy + breath, 1, 15, '#261b12');
+        px(ctx, -4, -34 + oy + breath, 1, 2, '#d4a84f');
+        px(ctx, 3, -34 + oy + breath, 1, 2, '#d4a84f');
+        px(ctx, 6, -37 + oy + breath, 2, 8, C.packShade); // 사이드 파우치
+      } else if (view === 'NE') {
+        // --- [3/4 대각선 뒷모습 NE/NW] 사선 백팩 등판 + 뒷덜미·머리카락 (얼굴 비노출!) ---
+        const lSwing = stride * 4.2;
+        const rSwing = -stride * 4.2;
         const lLift = stride > 0.15 ? -2 : 0;
         const rLift = stride < -0.15 ? -2 : 0;
 
-        // 사보타 부시크래프트 백팩 & 상단 매트 롤
-        px(ctx, -10, -42 + oy + breath, 6, 17, C.packShade);
-        px(ctx, -9, -41 + oy + breath, 4, 15, C.packMain);
-        px(ctx, -10, -45 + oy + breath, 6, 3, '#6e5236');
+        px(ctx, -4 + lSwing * 0.6, -24 + oy, 5, 11, C.pantsAO);
+        px(ctx, -4 + lSwing, -13 + oy + lLift, 5, 9, C.pantsShade);
+        px(ctx, -4 + lSwing, -5 + oy + lLift, 7, 4, C.bootShade);
+        px(ctx, -4 + lSwing, -1 + oy + lLift, 7, 2, C.bootSole);
 
-        // 뒷다리 (허벅지 + 무릎 관절 음영 + 종아리 + 대너 부츠)
+        px(ctx, 1 + rSwing * 0.6, -24 + oy, 5, 11, C.pantsShade);
+        px(ctx, 1 + rSwing, -13 + oy + rLift, 5, 9, C.pantsMain);
+        px(ctx, 1 + rSwing, -5 + oy + rLift, 7, 4, C.bootMain);
+        px(ctx, 1 + rSwing, -1 + oy + rLift, 7, 2, C.bootSole);
+
+        px(ctx, -7, -45 + oy + breath, 13, 21, C.jacketAO);
+        px(ctx, -6, -44 + oy + breath, 11, 19, C.jacketShade);
+        px(ctx, 1, -43 + oy + breath, 4, 17, C.jacketMain);
+        px(ctx, -4, -47 + oy + breath, 9, 3, C.jacketAO);
+
+        // 대각선 3/4 사보타 백팩 (등 위쪽에 입체적으로 얹힘!)
+        px(ctx, -9, -46 + oy + breath, 11, 3, '#6e5236');
+        px(ctx, -9, -43 + oy + breath, 10, 17, C.packShade);
+        px(ctx, -8, -42 + oy + breath, 8, 15, C.packMain);
+        px(ctx, -8, -42 + oy + breath, 3, 14, C.packHi);
+        px(ctx, -3, -35 + oy + breath, 1, 2, '#d4a84f');
+      } else {
+        // --- [3/4 대각선 앞 SE/SW 및 순수 측면 E/W] ---
+        const isDiag = view === 'SE';
+        const lSwing = stride * (isDiag ? 4.4 : 5.5);
+        const rSwing = -stride * (isDiag ? 4.4 : 5.5);
+        const lLift = stride > 0.15 ? -2 : 0;
+        const rLift = stride < -0.15 ? -2 : 0;
+
+        // 사보타 백팩 측면 실루엣
+        const pkX = isDiag ? -9 : -10;
+        px(ctx, pkX, -42 + oy + breath, isDiag ? 5 : 6, 17, C.packShade);
+        px(ctx, pkX + 1, -41 + oy + breath, 4, 15, C.packMain);
+        px(ctx, pkX, -45 + oy + breath, 6, 3, '#6e5236');
+
+        // 뒷다리
         px(ctx, -4 + lSwing * 0.6, -24 + oy, 5, 11, C.pantsAO);
         px(ctx, -4 + lSwing, -13 + oy + lLift, 5, 9, C.pantsShade);
         px(ctx, -4 + lSwing, -5 + oy + lLift, 8, 4, C.bootShade);
         px(ctx, -4 + lSwing, -1 + oy + lLift, 9, 2, C.bootSole);
 
-        // 앞다리 (입체 주름 & 무릎 하이라이트 & 부츠 슈레이스)
+        // 앞다리
         px(ctx, 0 + rSwing * 0.6, -24 + oy, 6, 11, C.pantsShade);
         px(ctx, 1 + rSwing * 0.6, -24 + oy, 4, 10, C.pantsMain);
-        px(ctx, 2 + rSwing * 0.6, -17 + oy, 3, 3, C.pantsHi); // 무릎 입체감
+        px(ctx, 2 + rSwing * 0.6, -17 + oy, 3, 3, C.pantsHi);
         px(ctx, 0 + rSwing, -13 + oy + rLift, 5, 9, C.pantsMain);
         px(ctx, 1 + rSwing, -13 + oy + rLift, 2, 8, C.pantsHi);
         px(ctx, 0 + rSwing, -5 + oy + rLift, 8, 4, C.bootMain);
@@ -826,42 +1191,79 @@
 
         // 뒷팔
         const bArm = -stride * 4;
-        px(ctx, -6 + bArm, -42 + oy, 4, 14, C.jacketShade);
-        px(ctx, -6 + bArm, -28 + oy, 3, 3, C.skinShadow);
+        px(ctx, (isDiag ? -7 : -6) + bArm, -42 + oy, 4, 14, C.jacketShade);
+        px(ctx, (isDiag ? -7 : -6) + bArm, -28 + oy, 3, 3, C.skinShadow);
 
-        // 역삼각형 아이소메트릭 상체 재킷 (어깨 폭 14 -> 허리 11 자연스러운 실루엣 + 주름 명암)
+        // 상체 재킷
         px(ctx, -7, -45 + oy + breath, 14, 10, C.jacketAO);
         px(ctx, -6, -36 + oy + breath, 12, 13, C.jacketAO);
         px(ctx, -6, -44 + oy + breath, 12, 20, C.jacketMain);
-        px(ctx, -6, -44 + oy + breath, 4, 20, C.jacketShade); // 등쪽 깊은 음영
-        px(ctx, -1, -43 + oy + breath, 5, 10, C.jacketHi);    // 가슴 상단 채광
-        px(ctx, 5, -43 + oy + breath, 1, 18, C.jacketRim);    // 모닥불 림라이트
-        // 배낭 숄더 하네스 스트랩 & 체스트 버클
+        px(ctx, -6, -44 + oy + breath, 4, 20, C.jacketShade);
+        px(ctx, -1, -43 + oy + breath, 5, 10, C.jacketHi);
+        px(ctx, 5, -43 + oy + breath, 1, 18, C.jacketRim);
+        if (isDiag) {
+          px(ctx, 2, -44 + oy + breath, 1, 19, C.jacketAO); // 3/4 사선 지퍼 라인
+          px(ctx, 4, -44 + oy + breath, 1, 12, C.packShade);
+        }
         px(ctx, -3, -44 + oy + breath, 2, 13, C.packShade);
         px(ctx, 2, -39 + oy + breath, 1, 1, '#d4a84f');
-        // 하이넥 스톰 칼라
         px(ctx, -5, -47 + oy + breath, 10, 3, C.jacketShade);
         px(ctx, -3, -47 + oy + breath, 6, 2, C.jacketHi);
       }
 
-      // --- 6등신 사실적 소두(Small Realistic Head: 8x10 유닛) & 턱선/광대 명암 ---
+      // --- 6등신 다각도 머리 (정면 양눈 / 3/4 두 눈 / 측면 외눈 / 3/4뒤·정후면 뒷머리!) ---
       const hy = (isSit ? -38 : -47) + oy + breath;
-      px(ctx, -2, hy - 1, 4, 3, C.skinShadow); // 목
-      px(ctx, -4, hy - 10, 8, 9, C.skinShadow);
-      px(ctx, -3, hy - 10, 7, 8, C.skinMid);
-      px(ctx, 0, hy - 9, 4, 5, C.skinHi); // 이마·콧날 하이라이트
-      // 깊이감 있는 눈매 (만화 왕눈이 탈피 -> 디아블로풍 절제된 리얼 눈매)
-      px(ctx, 1, hy - 7, 3, 1, C.hairDark);
-      px(ctx, 2, hy - 6, 2, 2, C.ao);
-      px(ctx, 2, hy - 6, 1, 1, '#e9ecef');
-      // 단정하고 입체적인 헤어 실루엣
-      px(ctx, -5, hy - 12, 10, 4, C.hairDark);
-      px(ctx, -5, hy - 9, 3, 6, C.hairDark);
-      px(ctx, -3, hy - 13, 7, 2, C.hairMid);
-      px(ctx, 0, hy - 12, 4, 2, C.hairHi);
+      px(ctx, -2, hy - 1, 4, 3, C.skinShadow);
+      if (view === 'N' || (isSit && view === 'N')) {
+        px(ctx, -5, hy - 12, 10, 10, C.hairDark);
+        px(ctx, -4, hy - 13, 8, 3, C.hairMid);
+        px(ctx, -2, hy - 12, 4, 2, C.hairHi);
+      } else if (view === 'NE') {
+        px(ctx, -4, hy - 10, 8, 9, C.skinShadow);
+        px(ctx, 2, hy - 8, 2, 5, C.skinMid); // 귀·턱선 옆모습만 살짝 노출
+        px(ctx, -5, hy - 12, 10, 9, C.hairDark);
+        px(ctx, -3, hy - 13, 7, 3, C.hairMid);
+        px(ctx, 0, hy - 12, 3, 2, C.hairHi);
+      } else if (view === 'S') {
+        px(ctx, -4, hy - 10, 8, 9, C.skinShadow);
+        px(ctx, -3, hy - 10, 6, 8, C.skinMid);
+        px(ctx, -1, hy - 9, 2, 5, C.skinHi);
+        // 정면 양쪽 눈
+        px(ctx, -3, hy - 6, 2, 2, C.ao);
+        px(ctx, 1, hy - 6, 2, 2, C.ao);
+        px(ctx, -3, hy - 6, 1, 1, '#e9ecef');
+        px(ctx, 1, hy - 6, 1, 1, '#e9ecef');
+        px(ctx, -5, hy - 12, 10, 4, C.hairDark);
+        px(ctx, -3, hy - 13, 6, 2, C.hairMid);
+        px(ctx, -1, hy - 12, 3, 2, C.hairHi);
+      } else if (view === 'SE') {
+        px(ctx, -4, hy - 10, 8, 9, C.skinShadow);
+        px(ctx, -3, hy - 10, 7, 8, C.skinMid);
+        px(ctx, 0, hy - 9, 3, 5, C.skinHi);
+        // 3/4 대각선 두 눈 (가까운 눈 2px + 먼 쪽 눈 1px!)
+        px(ctx, -1, hy - 6, 2, 2, C.ao);
+        px(ctx, -1, hy - 6, 1, 1, '#e9ecef');
+        px(ctx, 3, hy - 6, 1, 2, C.ao);
+        px(ctx, -5, hy - 12, 10, 4, C.hairDark);
+        px(ctx, -5, hy - 9, 2, 5, C.hairDark);
+        px(ctx, -3, hy - 13, 7, 2, C.hairMid);
+        px(ctx, 0, hy - 12, 4, 2, C.hairHi);
+      } else {
+        // 순수 측면 E/W
+        px(ctx, -4, hy - 10, 8, 9, C.skinShadow);
+        px(ctx, -3, hy - 10, 7, 8, C.skinMid);
+        px(ctx, 0, hy - 9, 4, 5, C.skinHi);
+        px(ctx, 1, hy - 7, 3, 1, C.hairDark);
+        px(ctx, 2, hy - 6, 2, 2, C.ao);
+        px(ctx, 2, hy - 6, 1, 1, '#e9ecef');
+        px(ctx, -5, hy - 12, 10, 4, C.hairDark);
+        px(ctx, -5, hy - 9, 3, 6, C.hairDark);
+        px(ctx, -3, hy - 13, 7, 2, C.hairMid);
+        px(ctx, 0, hy - 12, 4, 2, C.hairHi);
+      }
 
-      // 앞팔 & 도구 액션
-      if (world.guitarTimer && world.guitarTimer > 0) {
+      // 앞팔 & 도구 액션 (모든 각도 자연스러운 호환)
+      if (world.guitarTimer && world.guitarTimer > 0 && !isBack) {
         const strumY = Math.round(Math.sin(time * 24) * 1.2);
         px(ctx, -4, -35 + oy, 15, 6, '#8c5523');
         px(ctx, -3, -34 + oy, 12, 4, '#b87638');
@@ -874,36 +1276,52 @@
           const ang = -1.15 + Math.sin(swingProg * Math.PI) * 2.2;
           const isGold = Boolean(world.state.ownedGear.golden_axe);
           ctx.save();
-          ctx.translate(2, (-40 + oy) * P);
+          ctx.translate((view === 'S' ? 5 : 2) * P, (-40 + oy) * P);
           ctx.rotate(ang);
           px(ctx, 0, -2, 8, 4, C.jacketHi);
           px(ctx, 7, -2, 3, 3, C.skinHi);
-          // 오노 케즈루 다각형 우드 핸들 & 단조 도끼날
           px(ctx, 8, -15, 2, 19, '#784c28');
           px(ctx, 9, -16, 7, 6, isGold ? '#d49b1a' : '#2b3035');
           px(ctx, 15, -17, 2, 8, isGold ? '#fff3bf' : '#dee2e6');
           ctx.restore();
         } else if (isFish) {
-          px(ctx, 0, -39 + oy, 8, 4, C.jacketHi);
+          const rodEndX = view === 'S' || view === 'N' ? 16 : 50;
+          const rodEndY = view === 'N' ? -96 : (view === 'S' ? -72 : -84);
+          px(ctx, 2, -39 + oy, 7, 4, C.jacketHi);
           px(ctx, 7, -38 + oy, 3, 3, C.skinHi);
           ctx.strokeStyle = '#b5895a';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(11, (-37 + oy) * P);
-          ctx.lineTo(20, (-42 + oy) * P);
+          ctx.moveTo(9, (-37 + oy) * P);
+          ctx.lineTo(15, (-42 + oy) * P);
           ctx.stroke();
           ctx.strokeStyle = '#495057';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.moveTo(20, (-42 + oy) * P);
-          ctx.quadraticCurveTo(36, (-58 + oy) * P, 50, -84);
+          ctx.moveTo(15, (-42 + oy) * P);
+          ctx.quadraticCurveTo((15 + rodEndX) * 0.5, rodEndY - 12, rodEndX, rodEndY);
           ctx.stroke();
         } else if (pl.flashlightOn && (pl.flashlightBattery || 0) > 0) {
-          px(ctx, -1, -39 + oy, 9, 4, C.jacketHi);
-          px(ctx, 7, -39 + oy, 3, 3, C.skinHi);
-          px(ctx, 9, -39 + oy, 7, 3, '#181a1d');
-          px(ctx, 15, -40 + oy, 2, 5, '#fff3bf');
-        } else {
+          if (view === 'N') {
+            px(ctx, 5, -40 + oy, 4, 4, '#181a1d');
+          } else if (view === 'S') {
+            px(ctx, 5, -39 + oy, 4, 6, C.jacketShade);
+            px(ctx, 5, -34 + oy, 4, 4, '#fff3bf');
+          } else {
+            px(ctx, -1, -39 + oy, 9, 4, C.jacketHi);
+            px(ctx, 7, -39 + oy, 3, 3, C.skinHi);
+            px(ctx, 9, -39 + oy, 7, 3, '#181a1d');
+            px(ctx, 15, -40 + oy, 2, 5, '#fff3bf');
+          }
+        } else if (view === 'S') {
+          const rArmY = Math.round(stride * 2.5);
+          px(ctx, 6, -43 + oy + rArmY, 3, 14, C.jacketShade);
+          px(ctx, 6, -29 + oy + rArmY, 3, 3, C.skinMid);
+        } else if (view === 'NE') {
+          const fArm = stride * 3;
+          px(ctx, 4, -42 + oy - fArm * 0.4, 3, 13, C.jacketMain);
+          px(ctx, 4, -29 + oy - fArm * 0.4, 3, 3, C.skinShadow);
+        } else if (view !== 'N') {
           const fArm = stride * 4;
           px(ctx, -1 + fArm, -42 + oy, 4, 14, C.jacketHi);
           px(ctx, 0 + fArm, -28 + oy, 3, 3, C.skinMid);
@@ -936,7 +1354,7 @@
     }
 
     // ========================================================================
-    // 4. 6등신 리얼 인체 비례 히로인 「한서연」 & 「아이 하늘이」 (디아블로풍 명암 도트)
+    // 4. 6등신 8방향 다각도 히로인 「한서연」 & 「아이 하늘이」 (정면·대각선·측면·뒷모습!)
     // ========================================================================
     drawSeoyeon(ctx, world, entity, time) {
       if (!entity || world.state.player.inJeep) return;
@@ -946,6 +1364,8 @@
       const bob = isWalk ? Math.abs(Math.sin(time * 9.6)) * 1.2 : 0;
       const oy = -Math.round(bob);
       const fam = world.state.family || {};
+      const { view, flipX } = this._resolveDir8(entity.dir, entity.facing || -1);
+      const sway = Math.round(Math.sin(time * 4.5) * 1);
 
       ctx.save();
       ctx.translate(Math.round(entity.x), Math.round(entity.y));
@@ -954,55 +1374,121 @@
       drawIsoCastShadow(ctx, 12, 5, 20);
 
       ctx.save();
-      ctx.scale(entity.facing || -1, 1);
+      ctx.scale(flipX, 1);
 
       if (isSit) {
-        px(ctx, -5, -15, 10, 5, '#414d36');
-        px(ctx, 3, -15, 4, 11, '#262a2e');
-        px(ctx, 4, -4, 7, 4, '#543622');
-        px(ctx, -6, -34, 11, 19, '#8c6220');
-        px(ctx, -5, -33, 9, 17, '#ba8530');
-        px(ctx, -5, -33, 9, 5, '#dfd6c5');
-        px(ctx, 0, -28, 7, 3, '#cfa046');
-        px(ctx, 8, -29, 5, 4, '#ced4da');
+        if (view === 'S') {
+          px(ctx, -5, -15, 10, 6, '#414d36');
+          px(ctx, -4, -9, 3, 6, '#262a2e');
+          px(ctx, 1, -9, 3, 6, '#1f2326');
+          px(ctx, -5, -4, 4, 4, '#543622');
+          px(ctx, 1, -4, 4, 4, '#472d1c');
+          px(ctx, -6, -34, 12, 19, '#8c6220');
+          px(ctx, -5, -33, 10, 17, '#ba8530');
+          px(ctx, -5, -33, 10, 5, '#dfd6c5');
+          px(ctx, 2, -28, 4, 4, '#ced4da');
+        } else if (view === 'N') {
+          px(ctx, -6, -34, 12, 19, '#734f17');
+          px(ctx, -5, -33, 10, 17, '#9e6f25');
+          px(ctx, -5, -34, 10, 4, '#cfc5b2');
+        } else {
+          px(ctx, -5, -15, 10, 5, '#414d36');
+          px(ctx, 3, -15, 4, 11, '#262a2e');
+          px(ctx, 4, -4, 7, 4, '#543622');
+          px(ctx, -6, -34, 11, 19, '#8c6220');
+          px(ctx, -5, -33, 9, 17, '#ba8530');
+          px(ctx, -5, -33, 9, 5, '#dfd6c5');
+          px(ctx, 0, -28, 7, 3, '#cfa046');
+          px(ctx, 8, -29, 5, 4, '#ced4da');
+        }
+      } else if (view === 'S') {
+        // 정면 서연: 대칭 투톤 파카 + 가슴 정중앙 라이카 M 필름카메라 + 양다리 보행
+        const lLift = stride > 0 ? 1.2 : -1.8;
+        const rLift = stride < 0 ? 1.2 : -1.8;
+        px(ctx, -4, -21 + oy + lLift, 3, 17, '#2b3036');
+        px(ctx, 1, -21 + oy + rLift, 3, 17, '#1f2326');
+        px(ctx, -4, -4 + oy + lLift, 4, 4, '#5e3d27');
+        px(ctx, 1, -4 + oy + rLift, 4, 4, '#4f3320');
+        px(ctx, -6, -25 + oy, 12, 9, '#3e4a34');
+        px(ctx, -5, -25 + oy, 10, 8, '#536346');
+        px(ctx, -6, -42 + oy, 12, 18, '#734f17');
+        px(ctx, -5, -41 + oy, 10, 16, '#b8832c');
+        px(ctx, -5, -41 + oy, 10, 5, '#ded5c3');
+        // 정면 중앙 라이카 카메라 & 양팔
+        px(ctx, -3, -32 + oy, 6, 4, '#1a1c1e');
+        px(ctx, -3, -32 + oy, 6, 1, '#ced4da');
+        px(ctx, -1, -31 + oy, 2, 2, '#adb5bd');
+        px(ctx, -8, -40 + oy - stride * 2, 2, 12, '#cfa046');
+        px(ctx, 6, -40 + oy + stride * 2, 2, 12, '#9e6f25');
+      } else if (view === 'N' || view === 'NE') {
+        // 뒷모습/3/4뒤 서연: 코튼 카메라 데이팩 + 흔들리는 포니테일 뒷머리!
+        const lLift = stride > 0 ? -1.8 : 1.0;
+        const rLift = stride < 0 ? -1.8 : 1.0;
+        px(ctx, -4, -21 + oy + lLift, 3, 17, '#1f2326');
+        px(ctx, 1, -21 + oy + rLift, 3, 17, '#1f2326');
+        px(ctx, -4, -4 + oy + lLift, 4, 4, '#4f3320');
+        px(ctx, 1, -4 + oy + rLift, 4, 4, '#4f3320');
+        px(ctx, -6, -25 + oy, 12, 9, '#3e4a34');
+        px(ctx, -6, -42 + oy, 12, 18, '#734f17');
+        px(ctx, -5, -41 + oy, 10, 16, '#9e6f25');
+        px(ctx, -5, -41 + oy, 10, 5, '#cfc5b2');
+        // 등 뒤 카키 캔버스 카메라 백팩
+        const bpX = view === 'N' ? -5 : -6;
+        px(ctx, bpX, -39 + oy, 9, 12, '#4a5240');
+        px(ctx, bpX + 1, -38 + oy, 7, 10, '#626b55');
+        px(ctx, bpX + 2, -34 + oy, 5, 2, '#8c5832');
       } else {
+        // 3/4 앞(SE/SW) & 측면(E/W)
         const lx = stride * 4.5;
-        // 슬림한 레깅스 각선미 & 트레킹 부츠
         px(ctx, -3 + lx, -21 + oy, 3, 17, '#1f2326');
         px(ctx, 1 - lx, -21 + oy, 3, 17, '#2b3036');
         px(ctx, -3 + lx, -4 + oy, 7, 4, '#4f3320');
         px(ctx, 1 - lx, -4 + oy, 7, 4, '#5e3d27');
-        // 롱 아웃도어 랩스커트
         px(ctx, -6, -25 + oy, 11, 9, '#3e4a34');
         px(ctx, -5, -25 + oy, 8, 8, '#536346');
-
-        // 머스타드 & 샌드 투톤 파카 + 라이카 M 필름카메라
         px(ctx, -6, -42 + oy, 12, 18, '#734f17');
         px(ctx, -5, -41 + oy, 10, 16, '#b8832c');
         px(ctx, -5, -41 + oy, 10, 5, '#ded5c3');
         px(ctx, -5, -41 + oy, 3, 16, '#875e1c');
-        // 가죽 스트랩 & 실버 라이카 바디
         px(ctx, -2, -40 + oy, 1, 9, '#362316');
         px(ctx, -1, -32 + oy, 6, 4, '#1a1c1e');
         px(ctx, -1, -32 + oy, 6, 1, '#ced4da');
         px(ctx, 2, -31 + oy, 2, 2, '#adb5bd');
-        // 팔
         px(ctx, 0, -38 + oy, 4, 12, '#cfa046');
         px(ctx, 1, -26 + oy, 2, 3, '#e0b899');
       }
 
-      // 6등신 단아한 얼굴 & 포니테일
+      // 서연 다각도 얼굴 & 포니테일
       const hy = (isSit ? -35 : -43) + oy;
       px(ctx, -2, hy - 1, 3, 2, '#b88e70');
-      px(ctx, -3, hy - 9, 7, 8, '#e3ba9b');
-      px(ctx, 0, hy - 8, 4, 6, '#f2cdb0');
-      px(ctx, 1, hy - 6, 2, 2, '#18151c');
-      px(ctx, 1, hy - 6, 1, 1, '#ffffff');
-      const sway = Math.round(Math.sin(time * 4.5) * 1);
-      px(ctx, -4, hy - 11, 9, 4, '#362117');
-      px(ctx, -2, hy - 12, 6, 2, '#523324');
-      px(ctx, -7, hy - 9 + sway, 3, 7, '#42291d');
-      px(ctx, -5, hy - 9, 1, 2, '#b83939');
+      if (view === 'N') {
+        px(ctx, -4, hy - 11, 9, 9, '#362117');
+        px(ctx, -3, hy - 12, 7, 3, '#523324');
+        px(ctx, -1, hy - 8, 3, 2, '#b83939'); // 빨간 머리끈
+        px(ctx, -2 + sway, hy - 6, 4, 8, '#42291d'); // 중앙에서 살랑이는 포니테일!
+      } else if (view === 'NE') {
+        px(ctx, -4, hy - 11, 8, 9, '#362117');
+        px(ctx, 2, hy - 8, 2, 5, '#e3ba9b');
+        px(ctx, -5, hy - 9, 2, 2, '#b83939');
+        px(ctx, -7 + sway, hy - 8, 3, 8, '#42291d');
+      } else if (view === 'S') {
+        px(ctx, -3, hy - 9, 7, 8, '#f2cdb0');
+        px(ctx, -2, hy - 6, 1, 2, '#18151c');
+        px(ctx, 2, hy - 6, 1, 2, '#18151c');
+        px(ctx, -4, hy - 11, 9, 4, '#362117');
+        px(ctx, -2, hy - 12, 6, 2, '#523324');
+        px(ctx, 4, hy - 8 + sway, 3, 6, '#42291d');
+      } else {
+        px(ctx, -3, hy - 9, 7, 8, '#e3ba9b');
+        px(ctx, 0, hy - 8, 4, 6, '#f2cdb0');
+        px(ctx, view === 'SE' ? 0 : 1, hy - 6, 2, 2, '#18151c');
+        px(ctx, view === 'SE' ? 0 : 1, hy - 6, 1, 1, '#ffffff');
+        if (view === 'SE') px(ctx, 3, hy - 6, 1, 2, '#18151c');
+        px(ctx, -4, hy - 11, 9, 4, '#362117');
+        px(ctx, -2, hy - 12, 6, 2, '#523324');
+        px(ctx, -7, hy - 9 + sway, 3, 7, '#42291d');
+        px(ctx, -5, hy - 9, 1, 2, '#b83939');
+      }
 
       ctx.restore();
 
@@ -1023,6 +1509,7 @@
       const isWalk = Math.hypot(child.vx || 0, child.vy || 0) > 4;
       const stride = isWalk ? Math.sin(time * 12) : 0;
       const oy = isWalk ? -Math.round(Math.abs(stride) * 1.5) : 0;
+      const { view, flipX } = this._resolveDir8(child.dir, child.facing || 1);
 
       ctx.save();
       ctx.translate(Math.round(child.x), Math.round(child.y));
@@ -1030,17 +1517,37 @@
       drawIsoCastShadow(ctx, 9, 4, 14);
 
       ctx.save();
-      ctx.scale(child.facing || 1, 1);
+      ctx.scale(flipX, 1);
       const sx = stride * 3;
-      px(ctx, -3 + sx, -13 + oy, 3, 10, '#343a40');
-      px(ctx, 1 - sx, -13 + oy, 3, 10, '#495057');
-      px(ctx, -3 + sx, -3 + oy, 5, 3, '#5c3a21');
-      px(ctx, 1 - sx, -3 + oy, 5, 3, '#5c3a21');
-      px(ctx, -7, -25 + oy, 4, 9, '#2b4470');
-      px(ctx, -4, -27 + oy, 9, 14, '#9e2a2b');
-      px(ctx, -3, -26 + oy, 7, 12, '#bf393b');
-      px(ctx, -3, -34 + oy, 6, 7, '#ebbfa0');
-      px(ctx, 1, -31 + oy, 1, 2, '#18151c');
+      if (view === 'S') {
+        px(ctx, -3, -13 + oy + sx * 0.4, 3, 10, '#343a40');
+        px(ctx, 1, -13 + oy - sx * 0.4, 3, 10, '#495057');
+        px(ctx, -3, -3 + oy + sx * 0.4, 3, 3, '#5c3a21');
+        px(ctx, 1, -3 + oy - sx * 0.4, 3, 3, '#5c3a21');
+        px(ctx, -5, -27 + oy, 10, 14, '#bf393b');
+        px(ctx, -3, -34 + oy, 6, 7, '#ebbfa0');
+        px(ctx, -2, -31 + oy, 1, 2, '#18151c');
+        px(ctx, 1, -31 + oy, 1, 2, '#18151c');
+      } else if (view === 'N' || view === 'NE') {
+        px(ctx, -3, -13 + oy - sx * 0.4, 3, 10, '#343a40');
+        px(ctx, 1, -13 + oy + sx * 0.4, 3, 10, '#343a40');
+        px(ctx, -3, -3 + oy - sx * 0.4, 3, 3, '#5c3a21');
+        px(ctx, 1, -3 + oy + sx * 0.4, 3, 3, '#5c3a21');
+        px(ctx, -5, -27 + oy, 10, 14, '#9e2a2b');
+        px(ctx, -4, -25 + oy, 8, 10, '#2b4470'); // 등 정중앙 유아용 파란 배낭!
+        px(ctx, -3, -34 + oy, 6, 7, '#362117');
+      } else {
+        px(ctx, -3 + sx, -13 + oy, 3, 10, '#343a40');
+        px(ctx, 1 - sx, -13 + oy, 3, 10, '#495057');
+        px(ctx, -3 + sx, -3 + oy, 5, 3, '#5c3a21');
+        px(ctx, 1 - sx, -3 + oy, 5, 3, '#5c3a21');
+        px(ctx, -7, -25 + oy, 4, 9, '#2b4470');
+        px(ctx, -4, -27 + oy, 9, 14, '#9e2a2b');
+        px(ctx, -3, -26 + oy, 7, 12, '#bf393b');
+        px(ctx, -3, -34 + oy, 6, 7, '#ebbfa0');
+        px(ctx, 1, -31 + oy, 1, 2, '#18151c');
+      }
+      // 유아용 사파리 탐험 모자
       px(ctx, -5, -35 + oy, 10, 2, '#bfa060');
       px(ctx, -3, -38 + oy, 6, 3, '#d4b572');
       ctx.restore();
@@ -1055,178 +1562,629 @@
     }
 
     // ========================================================================
-    // 5. 엔드컨텐츠 #3: 2:1 아이소메트릭 오프로드 차량 4종 (지프 XJ · 폭스바겐 T1 · 디펜더 110 · 유니모그 U5023!)
+    // 5. 엔드컨텐츠 #3: 진짜 3D Z-버퍼 -> 2:1 아이소메트릭 픽셀 래스터라이저 차량 4종!
+    //    (지프 XJ · 폭스바겐 T1 · 디펜더 110 · 유니모그 U5023 · 4방향 주차 회전 완벽 지원!)
     // ========================================================================
-    _getVehicleCanvas(vehId, inVehicle) {
-      const key = `${vehId}_${inVehicle ? 1 : 0}`;
+    _getVehicleCanvas(vehId, inVehicle, vehRot = 0) {
+      const rot = (((vehRot || 0) % 4) + 4) % 4;
+      const key = `${vehId}_${inVehicle ? 1 : 0}_r${rot}`;
       if (this.vehicleCache.has(key)) return this.vehicleCache.get(key);
 
       const isUnimog = vehId === 'unimog_u5023';
-      const W = isUnimog ? 236 : 196;
-      const H = isUnimog ? 148 : 114;
+      const W = isUnimog ? 248 : 208;
+      const H = isUnimog ? 156 : 128;
+      const cx = W >> 1;
+      const cy = isUnimog ? 102 : 84;
+
       const c = document.createElement('canvas');
       c.width = W;
       c.height = H;
       const g = c.getContext('2d');
       g.imageSmoothingEnabled = false;
 
-      const poly = (pts, col, strokeCol) => {
-        g.fillStyle = col;
-        g.beginPath();
-        pts.forEach(([x, y], i) => { if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); });
-        g.closePath();
-        g.fill();
-        if (strokeCol) {
-          g.strokeStyle = strokeCol;
-          g.lineWidth = 1;
-          g.stroke();
-        }
+      const img = g.createImageData(W, H);
+      const data = img.data;
+      const zBuf = new Float32Array(W * H);
+      zBuf.fill(-1e9);
+      const partBuf = new Uint8Array(W * H);
+
+      const SX = 0.88;
+      const SY = 0.44;
+      const SZ = 0.90;
+
+      const toUV = (lx, ly) => {
+        if (rot === 0) return [lx, ly];
+        if (rot === 1) return [-ly, lx];
+        if (rot === 2) return [-lx, -ly];
+        return [ly, -lx];
       };
 
-      const drawIsoWheel = (wx, wy, r) => {
-        for (let dy = -r; dy <= r; dy++) {
-          for (let dx = -r; dx <= r; dx++) {
-            const d = Math.hypot(dx * 1.08, dy);
-            if (d <= r) {
-              if (d > r - 2.6) {
-                const lug = Math.sin(Math.atan2(dy, dx) * 14) > -0.25;
-                if (lug || d < r - 1.2) {
-                  g.fillStyle = '#121316';
-                  g.fillRect(wx + dx, wy + dy, 1, 1);
-                }
-              } else if (d > r * 0.48) {
-                g.fillStyle = d > r * 0.72 ? '#1f2126' : '#2c2f36';
-                g.fillRect(wx + dx, wy + dy, 1, 1);
-              } else {
-                g.fillStyle = d < 2.5 ? '#181a1d' : '#7a828a';
-                g.fillRect(wx + dx, wy + dy, 1, 1);
-              }
+      // 사전 파싱된 4단계 PBR 디더링 팔레트 [심연그늘, 중간그늘, 기본색, 하이라이트]
+      const PAL = {
+        chassis: [[14, 16, 19], [22, 25, 30], [34, 38, 45], [54, 60, 70]],
+        blackTrim: [[12, 14, 16], [20, 23, 27], [32, 36, 42], [52, 58, 66]],
+        rubber: [[13, 14, 17], [22, 24, 29], [34, 37, 44], [50, 54, 63]],
+        alloyRim: [[45, 50, 56], [78, 85, 94], [122, 131, 142], [178, 188, 198]],
+        ivoryRim: [[125, 118, 104], [170, 162, 145], [212, 204, 186], [242, 236, 222]],
+        chrome: [[90, 98, 108], [142, 152, 165], [202, 212, 224], [248, 252, 255]],
+        headlight: [[195, 175, 110], [230, 212, 145], [252, 242, 192], [255, 255, 240]],
+        rallyYellow: [[165, 125, 20], [212, 168, 32], [245, 208, 56], [255, 240, 140]],
+        amber: [[140, 68, 12], [192, 102, 18], [235, 142, 32], [255, 192, 85]],
+        taillight: [[105, 18, 18], [158, 28, 28], [212, 42, 42], [255, 105, 95]],
+        glassDay: [[14, 20, 28], [22, 32, 45], [34, 49, 68], [66, 92, 120]],
+        glassLit: [[135, 78, 22], [188, 118, 36], [235, 172, 68], [255, 226, 148]],
+        solar: [[14, 24, 42], [22, 38, 66], [32, 56, 94], [56, 90, 140]],
+        redCan: [[96, 22, 18], [138, 32, 26], [178, 44, 36], [216, 74, 62]],
+        pelican: [[36, 44, 32], [52, 63, 46], [70, 84, 62], [94, 110, 84]],
+        // 차량별 전용 바디 페인트 팔레트
+        jeepOlive: [[30, 40, 27], [46, 61, 42], [68, 88, 62], [98, 122, 89]],
+        vwSage: [[34, 54, 44], [52, 80, 66], [74, 110, 92], [104, 145, 124]],
+        vwIvory: [[138, 130, 114], [178, 169, 150], [216, 207, 188], [244, 238, 224]],
+        vwTent: [[112, 95, 68], [148, 128, 94], [184, 161, 122], [214, 192, 154]],
+        defSand: [[88, 74, 46], [128, 108, 68], [168, 143, 92], [204, 178, 122]],
+        uniCab: [[24, 28, 33], [38, 44, 52], [56, 65, 76], [82, 94, 108]],
+        uniShell: [[46, 52, 58], [70, 78, 86], [98, 108, 118], [134, 146, 158]]
+      };
+
+      const glassPal = inVehicle ? PAL.glassLit : PAL.glassDay;
+
+      const plotVoxel = (lx, ly, lz, nx, ny, nz, pal, partId, zBias = 0, isGlass = false) => {
+        const [u, v] = toUV(lx, ly);
+        const sx = Math.round(cx + (u - v) * SX);
+        const sy = Math.round(cy + (u + v) * SY - lz * SZ);
+        if (sx < 1 || sx >= W - 1 || sy < 1 || sy >= H - 1) return;
+
+        const depth = u + v + lz + zBias;
+        const idx = sy * W + sx;
+        if (depth < zBuf[idx]) return;
+
+        zBuf[idx] = depth;
+        partBuf[idx] = partId;
+
+        const [nu, nv] = toUV(nx, ny);
+        const sunDot = nu * (-0.40) + nv * 0.52 + nz * 0.75;
+        const dither = (bayer(sx, sy) - 0.5) * 0.28;
+        const vLit = sunDot + dither;
+
+        let stop = vLit > 0.52 ? 3 : (vLit > 0.12 ? 2 : (vLit > -0.26 ? 1 : 0));
+        if (isGlass && !inVehicle && ((sx + sy * 2) % 14) < 3 && sunDot > -0.2) {
+          stop = 3; // 유리창 사선 하늘 반사광!
+        }
+
+        const rgb = pal[stop];
+        const p4 = idx << 2;
+        data[p4] = rgb[0];
+        data[p4 + 1] = rgb[1];
+        data[p4 + 2] = rgb[2];
+        data[p4 + 3] = 255;
+      };
+
+      // 3D 테이퍼드 육면체(Frustum) 표면 래스터라이저 (휠하우스 아치 컷아웃 + 표면 커스텀 셰이더 지원!)
+      const drawFrustum = (cfg) => {
+        const {
+          bx0, bx1, by0, by1, z0,
+          tx0 = bx0, tx1 = bx1, ty0 = by0, ty1 = by1, z1,
+          pal, partId = 1, wells = null, shader = null
+        } = cfg;
+
+        const dz = Math.max(0.5, z1 - z0);
+        const step = 0.40;
+
+        const inWell = (x, y, z) => {
+          if (!wells || Math.abs(y) < Math.max(Math.abs(by1), Math.abs(ty1)) - 4.2) return false;
+          for (let i = 0; i < wells.length; i++) {
+            const w = wells[i];
+            if (Math.hypot(x - w.x, (z - w.z) * 1.05) < w.r) return true;
+          }
+          return false;
+        };
+
+        const emit = (x, y, z, nx, ny, nz, face) => {
+          if (wells && (face === '+y' || face === '-y') && inWell(x, y, z)) {
+            // 휠하우스 내부 어두운 이너펜더 깊이감 표현
+            plotVoxel(x, y * 0.82, z, 0, y > 0 ? 1 : -1, -0.4, PAL.chassis, 2, -2.5, false);
+            return;
+          }
+          let curPal = pal;
+          let isGlass = false;
+          let bias = 0;
+          if (shader) {
+            const ov = shader(x, y, z, face);
+            if (ov) {
+              if (ov.skip) return;
+              if (ov.pal) curPal = ov.pal;
+              if (ov.glass) isGlass = true;
+              if (ov.bias) bias = ov.bias;
             }
+          }
+          plotVoxel(x, y, z, nx, ny, nz, curPal, partId, bias, isGlass);
+        };
+
+        // 1) 상판 (+z) & 하판 (-z)
+        for (let x = tx0; x <= tx1 + 0.01; x += step) {
+          for (let y = ty0; y <= ty1 + 0.01; y += step) {
+            emit(x, y, z1, 0, 0, 1, '+z');
+          }
+        }
+        for (let x = bx0; x <= bx1 + 0.01; x += step * 1.2) {
+          for (let y = by0; y <= by1 + 0.01; y += step * 1.2) {
+            emit(x, y, z0, 0, 0, -1, '-z');
+          }
+        }
+
+        // 2) 좌우 측면 (+y, -y) 및 전후면 (+x, -x)
+        const zSteps = Math.max(2, Math.ceil(dz / step));
+        const nySlopeP = -(ty1 - by1) / dz;
+        const lenYP = Math.hypot(1, nySlopeP);
+        const nySlopeN = (ty0 - by0) / dz;
+        const lenYN = Math.hypot(1, nySlopeN);
+
+        const nxSlopeP = -(tx1 - bx1) / dz;
+        const lenXP = Math.hypot(1, nxSlopeP);
+        const nxSlopeN = (tx0 - bx0) / dz;
+        const lenXN = Math.hypot(1, nxSlopeN);
+
+        for (let iz = 0; iz <= zSteps; iz++) {
+          const t = iz / zSteps;
+          const z = z0 + dz * t;
+          const x0 = bx0 + (tx0 - bx0) * t;
+          const x1 = bx1 + (tx1 - bx1) * t;
+          const y0 = by0 + (ty0 - by0) * t;
+          const y1 = by1 + (ty1 - by1) * t;
+
+          for (let x = x0; x <= x1 + 0.01; x += step) {
+            emit(x, y1, z, 0, 1 / lenYP, nySlopeP / lenYP, '+y');
+            emit(x, y0, z, 0, -1 / lenYN, nySlopeN / lenYN, '-y');
+          }
+          for (let y = y0; y <= y1 + 0.01; y += step) {
+            emit(x1, y, z, 1 / lenXP, 0, nxSlopeP / lenXP, '+x');
+            emit(x0, y, z, -1 / lenXN, 0, nxSlopeN / lenXN, '-x');
           }
         }
       };
 
-      const winCol = inVehicle ? '#f0b859' : '#1d2633';
-      const winHi = inVehicle ? '#ffe8a3' : '#35465c';
+      // 3D 원통형 오프로드 타이어 & 휠 림 래스터라이저 (y축 회전축 주행 타이어 + x축 후면 스페어 타이어)
+      const drawWheel3D = (wx, wy, wz, r, width, rimType = 'alloy', axis = 'y') => {
+        const halfW = width * 0.5;
+        const angStep = 1 / Math.max(10, r * 2.3);
 
+        if (axis === 'y') {
+          // 외주 머드 트레드 표면
+          for (let a = 0; a < Math.PI * 2; a += angStep) {
+            const ca = Math.cos(a);
+            const sa = Math.sin(a);
+            const lug = Math.sin(a * 14) > 0 ? 0.35 : 0;
+            const trR = r + lug;
+            for (let y = wy - halfW; y <= wy + halfW + 0.01; y += 0.42) {
+              plotVoxel(wx + ca * trR, y, wz + sa * trR, ca, 0, sa, lug > 0 ? PAL.rubber : PAL.blackTrim, 4, 0.2);
+            }
+          }
+          // 양쪽 타이어 사이드월 & 휠 림 디스크
+          [-halfW, halfW].forEach((sideOff) => {
+            const ny = sideOff > 0 ? 1 : -1;
+            const yPlane = wy + sideOff;
+            for (let dx = -r; dx <= r; dx += 0.40) {
+              for (let dz = -r; dz <= r; dz += 0.40) {
+                const d = Math.hypot(dx, dz);
+                if (d > r) continue;
+                let pal = PAL.rubber;
+                if (d < r * 0.60) {
+                  if (rimType === 'vw') {
+                    pal = d < r * 0.34 ? PAL.chrome : PAL.ivoryRim;
+                  } else if (rimType === 'defender') {
+                    pal = (d > r * 0.36 && d < r * 0.48 && Math.sin(Math.atan2(dz, dx) * 6) > 0.2) ? PAL.blackTrim : PAL.defSand;
+                  } else if (rimType === 'portal') {
+                    pal = d < r * 0.28 ? PAL.uniCab : (d < r * 0.42 ? PAL.alloyRim : PAL.blackTrim);
+                  } else {
+                    const spoke = Math.sin(Math.atan2(dz, dx) * 5) > 0.15;
+                    pal = d < r * 0.20 ? PAL.blackTrim : (spoke ? PAL.alloyRim : PAL.chassis);
+                  }
+                }
+                plotVoxel(wx + dx, yPlane, wz + dz, dx * 0.04, ny, dz * 0.04, pal, 4, 0.25);
+              }
+            }
+          });
+        } else {
+          // 후면 테일게이트 거치형 스페어 타이어 (x축 법선)
+          for (let a = 0; a < Math.PI * 2; a += angStep) {
+            const ca = Math.cos(a);
+            const sa = Math.sin(a);
+            for (let x = wx - halfW; x <= wx + halfW + 0.01; x += 0.42) {
+              plotVoxel(x, wy + ca * r, wz + sa * r, 0, ca, sa, PAL.rubber, 5, 0.3);
+            }
+          }
+          [-halfW, halfW].forEach((sideOff) => {
+            const nx = sideOff > 0 ? 1 : -1;
+            for (let dy = -r; dy <= r; dy += 0.42) {
+              for (let dz = -r; dz <= r; dz += 0.42) {
+                const d = Math.hypot(dy, dz);
+                if (d > r) continue;
+                const pal = d < r * 0.54 ? (rimType === 'defender' ? PAL.defSand : PAL.alloyRim) : PAL.rubber;
+                plotVoxel(wx + sideOff, wy + dy, wz + dz, nx, 0, 0, pal, 5, 0.35);
+              }
+            }
+          });
+        }
+      };
+
+      // ======================================================================
+      // 차종별 정밀 3D 모델링 데이터
+      // ======================================================================
       if (isUnimog) {
-        // --- 메르세데스-벤츠 유니모그 U5023 극지 원정 모터홈 (2:1 아이소메트릭 거대 3D 투영!) ---
-        // 1) 후방 아머드 익스페디션 거주 쉘 (Habitation Box) - 상판 / 좌측면(밝음) / 전면·우측(어두움)
-        poly([[32, 26], [134, 8], [174, 24], [72, 42]], '#8c9499', '#1c1f22'); // 루프 상판 + 태양광 패널
-        poly([[52, 25], [122, 13], [142, 21], [72, 33]], '#1e2938');            // 루프 솔라셀 어레이!
-        poly([[32, 26], [72, 42], [72, 98], [32, 82]], '#4d5459', '#181a1d');   // 후면 장갑벽 + 스페어타이어
-        poly([[72, 42], [174, 24], [174, 82], [72, 98]], '#687075', '#181a1d'); // 주 측면 쉘 바디!
-        // 거주 쉘 듀얼 아틱 윈도우 2개 (차박 중 따뜻한 호박색 불빛!)
-        poly([[86, 50], [116, 45], [116, 64], [86, 69]], winCol, '#16181a');
-        poly([[128, 42], [156, 37], [156, 56], [128, 61]], winCol, '#16181a');
-        poly([[88, 52], [95, 51], [95, 65], [88, 66]], winHi);
-        // 측면 출입문 & 전동 스텝 사다리 & 수납 스토리지 해치
-        poly([[104, 68], [122, 65], [122, 90], [104, 93]], '#52595e', '#1c1f22');
+        // --- 1. 메르세데스-벤츠 유니모그 U5023 극지 원정 모터홈 ---
+        const wells = [{ x: -28, z: 13.5, r: 15.2 }, { x: 32, z: 13.5, r: 15.2 }];
+        // 고상형 포털 액슬 하부 프레임 & 연료탱크/공구함
+        drawFrustum({ bx0: -50, bx1: 48, by0: -14, by1: 14, z0: 9.5, z1: 16, pal: PAL.chassis, partId: 1 });
+        drawFrustum({ bx0: -8, bx1: 12, by0: -20.5, by1: 20.5, z0: 11, z1: 18, pal: PAL.blackTrim, partId: 2 });
 
-        // 2) 전방 유니모그 U5023 고기동 캡 & 하이 스노클 & 스틸 불바 윈치!
-        poly([[166, 38], [198, 32], [218, 46], [186, 52]], '#454c52', '#16181a'); // 캡 루프
-        poly([[166, 38], [186, 52], [186, 86], [166, 82]], '#383e42', '#16181a'); // 캡 도어
-        poly([[186, 52], [224, 58], [224, 84], [186, 86]], '#2b3034', '#141618'); // 각진 보닛 & 전면 그릴!
-        poly([[170, 44], [184, 53], [184, 67], [170, 62]], winCol, '#141618');    // 운전석 창
-        poly([[186, 42], [212, 48], [218, 58], [186, 54]], winCol, '#141618');    // 전면 방탄 윈드실드!
-        // 벤츠 삼각별 크롬 엠블럼 & 프로젝션 헤드램프 & 흡기 스노클
-        g.fillStyle = '#dee2e6';
-        g.fillRect(206, 68, 4, 4);
-        g.fillStyle = '#fff3bf';
-        g.fillRect(190, 72, 6, 4);
-        g.fillRect(216, 70, 5, 4);
-        g.fillStyle = '#181a1d';
-        g.fillRect(168, 22, 3, 28); // 우뚝 솟은 도강용 스노클!
+        // 후방 익스페디션 아머드 거주 쉘 (Habitation Box)
+        drawFrustum({
+          bx0: -52, bx1: 10, by0: -22, by1: 22, z0: 16,
+          tx0: -51, tx1: 10, ty0: -21.2, ty1: 21.2, z1: 48,
+          pal: PAL.uniShell,
+          partId: 3,
+          wells,
+          shader: (x, y, z, face) => {
+            // 모서리 블랙 알루미늄 프로파일 몰딩 아머!
+            const nearEdgeX = x < -50.2 || x > 8.4;
+            const nearEdgeY = Math.abs(y) > 20.2;
+            const nearEdgeZ = z < 17.5 || z > 46.5;
+            if ((nearEdgeX && nearEdgeY) || (nearEdgeZ && (nearEdgeX || nearEdgeY))) {
+              return { pal: PAL.blackTrim };
+            }
+            if (face === '+z') {
+              // 루프 대용량 단결정 태양광 솔라패널 2기 & 채광 스카이라이트
+              if (((x > -46 && x < -22) || (x > -18 && x < 5)) && Math.abs(y) < 15) {
+                const grid = (Math.abs(Math.round(x)) % 6 === 0) || (Math.abs(Math.round(y)) % 6 === 0);
+                return { pal: grid ? PAL.alloyRim : PAL.solar, bias: 0.2 };
+              }
+              return null;
+            }
+            if (face === '+y' || face === '-y') {
+              // 이중 아틱 원정 창문 2개 + 우측 출입 도어 & 스토리지 해치
+              const isWin1 = x > -44 && x < -28 && z > 31 && z < 41;
+              const isWin2 = x > -13 && x < 3 && z > 31 && z < 41;
+              if (isWin1 || isWin2) {
+                const frame = x < -43 || (x > -29 && x < -28) || (x > -13 && x < -12) || x > 2 || z < 32 || z > 40;
+                return frame ? { pal: PAL.blackTrim, bias: 0.2 } : { pal: glassPal, glass: true, bias: 0.15 };
+              }
+              if (y > 0 && x > -25 && x < -16 && z > 19 && z < 41) {
+                const doorEdge = x < -24.2 || x > -16.8 || z > 40.2 || z < 19.8;
+                if (doorEdge) return { pal: PAL.blackTrim, bias: 0.15 };
+              }
+              if (z > 18 && z < 24 && x > -46 && x < -32) {
+                const hatch = x < -45.3 || x > -32.7 || z < 18.7 || z > 23.3;
+                if (hatch) return { pal: PAL.blackTrim };
+              }
+            }
+            if (face === '-x') {
+              if (z < 19.5 && Math.abs(y) > 13 && Math.abs(y) < 19) return { pal: PAL.taillight, bias: 0.2 };
+              if (y > 12 && y < 17 && z > 22 && z < 45 && Math.round(z) % 4 === 0) return { pal: PAL.blackTrim, bias: 0.25 }; // 루프 사다리
+            }
+            return null;
+          }
+        });
 
-        // 3) 하부 포털 액슬 섀시 & 초대형 46인치 미쉐린 XZL 머드 타이어!
-        poly([[42, 84], [222, 78], [222, 92], [42, 98]], '#16181b');
-        drawIsoWheel(78, 98, 21);
-        drawIsoWheel(184, 92, 21);
-        drawIsoWheel(38, 62, 14); // 후면 거치 스페어 타이어
+        // 전방 유니모그 U5023 고기동 캡 (Cab + Sloped Short Nose)
+        drawFrustum({
+          bx0: 12, bx1: 35, by0: -20, by1: 20, z0: 15,
+          tx0: 12, tx1: 32, ty0: -18.2, ty1: 18.2, z1: 40,
+          pal: PAL.uniCab,
+          partId: 6,
+          wells,
+          shader: (x, y, z, face) => {
+            if (face === '+x' && z > 27 && z < 37.5 && Math.abs(y) < 15.8) {
+              if (Math.abs(y) < 0.8) return { pal: PAL.blackTrim, bias: 0.2 };
+              return { pal: glassPal, glass: true, bias: 0.2 };
+            }
+            if ((face === '+y' || face === '-y') && x > 16 && x < 31 && z > 27 && z < 37) {
+              return { pal: glassPal, glass: true, bias: 0.15 };
+            }
+            return null;
+          }
+        });
+
+        // 유니모그 경사 쇼트 보닛 & 벤츠 삼각별 전면 그릴
+        drawFrustum({
+          bx0: 33, bx1: 50, by0: -19.5, by1: 19.5, z0: 15,
+          tx0: 32, tx1: 48, ty0: -17.5, ty1: 17.5, z1: 27.5,
+          pal: PAL.uniCab,
+          partId: 7,
+          wells,
+          shader: (x, y, z, face) => {
+            if (face === '+x') {
+              if (Math.hypot(y, z - 21.5) < 3.2) return { pal: PAL.chrome, bias: 0.3 }; // 삼각별 크롬 엠블럼!
+              if (z > 16.5 && z < 20.5 && Math.abs(y) > 12 && Math.abs(y) < 17.5) return { pal: PAL.headlight, bias: 0.3 };
+              if (Math.abs(y) < 12 && z > 17 && z < 25) return { pal: Math.round(z) % 2 === 0 ? PAL.blackTrim : PAL.chassis, bias: 0.15 };
+            }
+            return null;
+          }
+        });
+
+        // 전방 헤비듀티 스틸 불바 윈치 범퍼 & 도강용 하이 스노클
+        drawFrustum({ bx0: 49, bx1: 53, by0: -20.5, by1: 20.5, z0: 11, z1: 18.5, pal: PAL.blackTrim, partId: 8 });
+        drawFrustum({ bx0: 10.2, bx1: 12.8, by0: 19.5, by1: 22, z0: 22, z1: 49, pal: PAL.blackTrim, partId: 9 });
+
+        // 초대형 46인치 미쉐린 XZL 포털 액슬 타이어 4륜 + 후면 트윈 스페어 타이어!
+        drawWheel3D(-28, -18.5, 13.5, 13.5, 8.0, 'portal', 'y');
+        drawWheel3D(32, -18.5, 13.5, 13.5, 8.0, 'portal', 'y');
+        drawWheel3D(-28, 18.5, 13.5, 13.5, 8.0, 'portal', 'y');
+        drawWheel3D(32, 18.5, 13.5, 13.5, 8.0, 'portal', 'y');
+        drawWheel3D(-53.5, -8.5, 31, 8.2, 4.8, 'portal', 'x');
+        drawWheel3D(-53.5, 8.5, 31, 8.2, 4.8, 'portal', 'x');
       } else if (vehId === 'vw_t1') {
-        // --- 1967 폭스바겐 T1 웨스트팔리아 클래식 캠퍼밴 (아이보리 & 세이지그린 투톤 아이소메트릭!) ---
-        // 팝업 웨스트팔리아 캔버스 루프 텐트
-        poly([[52, 22], [118, 12], [142, 24], [76, 32]], '#f2ead8', '#2b2620');
-        poly([[56, 30], [134, 22], [136, 34], [54, 40]], '#bfa982', '#3d3529');
-        // 상단 크림 아이보리 캐빈
-        poly([[36, 40], [134, 28], [168, 42], [72, 54]], '#ede6d6', '#262420');
-        poly([[36, 40], [72, 54], [72, 72], [36, 62]], '#cfc6b4', '#262420');
-        poly([[72, 54], [168, 42], [170, 62], [72, 72]], '#e3dccb', '#262420');
-        // 하단 세이지 그린 클래식 바디 & 전면 V자 라인!
-        poly([[36, 62], [72, 72], [72, 92], [36, 80]], '#3f594a', '#1b2620');
-        poly([[72, 72], [146, 62], [146, 84], [72, 92]], '#527360', '#1b2620');
-        poly([[146, 46], [172, 44], [174, 80], [146, 84]], '#466352', '#1b2620');
-        // 스플릿 사파리 윈드실드 & 측면 루버 창문들
-        poly([[78, 56], [102, 53], [102, 66], [78, 69]], winCol, '#262420');
-        poly([[108, 52], [136, 49], [136, 62], [108, 65]], winCol, '#262420');
-        poly([[148, 48], [168, 46], [168, 58], [148, 60]], winCol, '#262420');
-        // 원형 크롬 헤드라이트 2개 & 폭스바겐 전면 엠블럼!
-        g.fillStyle = '#fff3bf';
-        g.fillRect(150, 68, 5, 5);
-        g.fillRect(166, 66, 5, 5);
-        g.fillStyle = '#dee2e6';
-        g.fillRect(159, 60, 4, 4);
-        drawIsoWheel(68, 88, 14);
-        drawIsoWheel(136, 82, 14);
+        // --- 2. 1967 폭스바겐 T1 웨스트팔리아 스플릿 윈도우 클래식 캠퍼밴 ---
+        const wells = [{ x: -23, z: 9.2, r: 10.6 }, { x: 23, z: 9.2, r: 10.6 }];
+        drawFrustum({ bx0: -38, bx1: 38, by0: -14, by1: 14, z0: 6.5, z1: 10, pal: PAL.chassis, partId: 1 });
+        // 전후 아이보리 크롬 범퍼
+        drawFrustum({ bx0: 39, bx1: 42.5, by0: -18.5, by1: 18.5, z0: 7.5, z1: 11, pal: PAL.vwIvory, partId: 2 });
+        drawFrustum({ bx0: -42.5, bx1: -39, by0: -18.5, by1: 18.5, z0: 7.5, z1: 11, pal: PAL.vwIvory, partId: 2 });
+
+        // 하단 세이지 그린 & 전면 V자 클래식 바디 (z: 9..22)
+        drawFrustum({
+          bx0: -40, bx1: 40.5, by0: -18, by1: 18, z0: 9,
+          tx0: -40, tx1: 40.5, ty0: -18, ty1: 18, z1: 22,
+          pal: PAL.vwSage,
+          partId: 3,
+          wells,
+          shader: (x, y, z, face) => {
+            if (face === '+x') {
+              // 아이코닉 전면 V-패널 투톤 분할선 & 원형 헤드라이트 & VW 엠블럼 하단!
+              const zV = 12.5 + Math.abs(y) * 0.52;
+              if (Math.hypot(Math.abs(y) - 12.5, z - 14.2) < 3.1) return { pal: PAL.headlight, bias: 0.3 };
+              if (Math.hypot(Math.abs(y) - 13.0, z - 18.8) < 1.5) return { pal: PAL.amber, bias: 0.3 };
+              if (Math.abs(z - zV) < 1.0) return { pal: PAL.chrome, bias: 0.25 };
+              if (z > zV) {
+                if (Math.hypot(y, z - 21.2) < 3.4) return { pal: PAL.chrome, bias: 0.3 };
+                return { pal: PAL.vwIvory };
+              }
+            }
+            if (face === '+y' || face === '-y') {
+              if (z > 20.8) return { pal: PAL.chrome, bias: 0.15 }; // 벨트라인 몰딩!
+            }
+            if (face === '-x') {
+              if (z > 12.5 && z < 16 && Math.abs(y) > 12 && Math.abs(y) < 15.5) return { pal: PAL.taillight, bias: 0.25 };
+              if (z > 15 && z < 19.5 && Math.abs(y) < 9 && Math.round(z * 1.5) % 2 === 0) return { pal: PAL.chassis };
+            }
+            return null;
+          }
+        });
+
+        // 상단 크림 아이보리 캐빈 & 스플릿 윈드실드 & 4연장 캠퍼 루버창 (z: 22..34)
+        drawFrustum({
+          bx0: -40, bx1: 40.5, by0: -18, by1: 18, z0: 22,
+          tx0: -37, tx1: 36.5, ty0: -15.5, ty1: 15.5, z1: 34,
+          pal: PAL.vwIvory,
+          partId: 5,
+          shader: (x, y, z, face) => {
+            if (face === '+x') {
+              if (Math.hypot(y, z - 21.2) < 3.4) return { pal: PAL.chrome, bias: 0.3 };
+              // 2분할 사파리 스플릿 윈드실드!
+              if (z > 23.5 && z < 31.8 && Math.abs(y) > 1.0 && Math.abs(y) < 14.5) {
+                return { pal: glassPal, glass: true, bias: 0.2 };
+              }
+            }
+            if (face === '+y' || face === '-y') {
+              const win = (x > -35 && x < -24) || (x > -21 && x < -10) || (x > -7 && x < 6) || (x > 9 && x < 21) || (x > 24 && x < 35);
+              if (win && z > 23.5 && z < 31.5) {
+                return { pal: glassPal, glass: true, bias: 0.15 };
+              }
+            }
+            if (face === '-x' && z > 24 && z < 31 && Math.abs(y) < 11.5) {
+              return { pal: glassPal, glass: true, bias: 0.15 };
+            }
+            return null;
+          }
+        });
+
+        // 웨스트팔리아 팝업 루프 텐트 (탄 컬러 주름 캔버스 + 화이트 파이버글라스 팝업 상판!)
+        drawFrustum({
+          bx0: -24, bx1: 14, by0: -12.5, by1: 12.5, z0: 34,
+          tx0: -23, tx1: 13, ty0: -12, ty1: 12, z1: 40,
+          pal: PAL.vwTent,
+          partId: 6
+        });
+        drawFrustum({ bx0: -25, bx1: 15, by0: -13.5, by1: 13.5, z0: 40, z1: 42, pal: PAL.vwIvory, partId: 7 });
+
+        // 클래식 화이트월/아이보리 스틸 휠 + 크롬 돔 허브캡 4륜
+        drawWheel3D(-23, -16.2, 9.2, 9.2, 5.2, 'vw', 'y');
+        drawWheel3D(23, -16.2, 9.2, 9.2, 5.2, 'vw', 'y');
+        drawWheel3D(-23, 16.2, 9.2, 9.2, 5.2, 'vw', 'y');
+        drawWheel3D(23, 16.2, 9.2, 9.2, 5.2, 'vw', 'y');
       } else if (vehId === 'defender_110') {
-        // --- 랜드로버 디펜더 110 카멜트로피 사파리 오버랜더 (2:1 아이소메트릭!) ---
-        // 카멜트로피 풀 스틸 루프랙 & 4연장 랠리 서치라이트
-        poly([[38, 26], [128, 16], [154, 26], [64, 36]], '#1c1e21', '#101214');
-        for (let lx = 132; lx <= 150; lx += 6) {
-          g.fillStyle = '#ffe066';
-          g.fillRect(lx, 22, 4, 4);
-        }
-        // 사파리 샌드 알루미늄 각진 캐빈
-        poly([[36, 34], [128, 22], [156, 34], [64, 46]], '#ccb27e', '#242018');
-        poly([[36, 34], [64, 46], [64, 88], [36, 76]], '#8f7b54', '#1f1b14');
-        poly([[64, 46], [142, 36], [142, 82], [64, 88]], '#b89e6c', '#1f1b14');
-        // 블랙 체크플레이트 보닛 & 전면 디펜더 그릴
-        poly([[142, 52], [178, 56], [178, 78], [142, 82]], '#9e875b', '#1f1b14');
-        poly([[138, 48], [162, 44], [178, 56], [142, 54]], '#26282b', '#141618');
-        // 알파인 루프라이트 창 & 측면 유리창 + 스노클
-        poly([[70, 50], [98, 46], [98, 60], [70, 64]], winCol, '#1c1e21');
-        poly([[104, 45], [132, 42], [132, 56], [104, 59]], winCol, '#1c1e21');
-        poly([[134, 36], [154, 34], [160, 48], [138, 50]], winCol, '#1c1e21');
-        g.fillStyle = '#181a1d';
-        g.fillRect(137, 22, 3, 28); // 도강 스노클
-        g.fillStyle = '#fff3bf';
-        g.fillRect(150, 64, 5, 5);
-        g.fillRect(170, 62, 5, 5);
-        drawIsoWheel(66, 86, 16);
-        drawIsoWheel(146, 80, 16);
+        // --- 3. 랜드로버 디펜더 110 카멜트로피 사파리 오버랜더 ---
+        const wells = [{ x: -26, z: 10.8, r: 12.4 }, { x: 28, z: 10.8, r: 12.4 }];
+        drawFrustum({ bx0: -41, bx1: 42, by0: -14, by1: 14, z0: 7.5, z1: 12, pal: PAL.chassis, partId: 1 });
+        // 전방 스틸 윈치 범퍼 & 후방 크로스멤버 범퍼
+        drawFrustum({ bx0: 42, bx1: 45.5, by0: -18.5, by1: 18.5, z0: 9, z1: 14.5, pal: PAL.blackTrim, partId: 2 });
+        drawFrustum({ bx0: -45, bx1: -42, by0: -18.5, by1: 18.5, z0: 9.5, z1: 13.5, pal: PAL.blackTrim, partId: 2 });
+
+        // 사파리 샌드 알루미늄 하부 바디 & 블랙 체크플레이트 보닛!
+        drawFrustum({
+          bx0: -43, bx1: 43, by0: -18.5, by1: 18.5, z0: 10.5,
+          tx0: -43, tx1: 42.5, ty0: -18.5, ty1: 18.5, z1: 22.5,
+          pal: PAL.defSand,
+          partId: 3,
+          wells,
+          shader: (x, y, z, face) => {
+            if (face === '+z' && x > 16) {
+              // 디펜더 상징: 보닛 및 좌우 윙탑 블랙 다이아몬드 체크플레이트!
+              if (Math.abs(y) > 12 || (x > 19 && x < 40 && Math.abs(y) < 10)) {
+                return { pal: PAL.blackTrim, bias: 0.15 };
+              }
+            }
+            if (face === '+x') {
+              if (Math.abs(y) < 9.5 && z > 12.5 && z < 20.5) {
+                return { pal: Math.round(z) % 2 === 0 ? PAL.blackTrim : PAL.chassis, bias: 0.2 };
+              }
+              if (Math.hypot(Math.abs(y) - 13.5, z - 16.8) < 2.8) return { pal: PAL.headlight, bias: 0.3 };
+              if (Math.hypot(Math.abs(y) - 15.8, z - 13.5) < 1.3) return { pal: PAL.amber, bias: 0.3 };
+            }
+            if (face === '-x' && z > 13 && z < 17.5 && Math.abs(y) > 14) {
+              return { pal: PAL.taillight, bias: 0.25 };
+            }
+            if ((face === '+y' || face === '-y') && z < 12.5) return { pal: PAL.blackTrim };
+            return null;
+          }
+        });
+
+        // 각진 스테이션 왜건 캐빈 & 알파인 루프라이트 창 (z: 22.5..35)
+        drawFrustum({
+          bx0: -43, bx1: 17, by0: -18.2, by1: 18.2, z0: 22.5,
+          tx0: -42, tx1: 13.5, ty0: -16.5, ty1: 16.5, z1: 35,
+          pal: PAL.defSand,
+          partId: 5,
+          shader: (x, y, z, face) => {
+            if (face === '+x' && z > 24 && z < 33 && Math.abs(y) < 14.8) {
+              return { pal: glassPal, glass: true, bias: 0.2 };
+            }
+            if (face === '+y' || face === '-y') {
+              const sideWin = (x > -40 && x < -25) || (x > -21 && x < -7) || (x > -3 && x < 11);
+              if (sideWin && z > 24 && z < 32) return { pal: glassPal, glass: true, bias: 0.15 };
+              // 루프 숄더 알파인 라이트 창!
+              if (z > 33.2 && z < 34.6 && ((x > -38 && x < -24) || (x > -19 && x < -6))) {
+                return { pal: glassPal, glass: true, bias: 0.2 };
+              }
+            }
+            if (face === '-x' && z > 24.5 && z < 32.5 && Math.abs(y) < 8) {
+              return { pal: glassPal, glass: true, bias: 0.15 };
+            }
+            return null;
+          }
+        });
+
+        // 카멜트로피 풀 스틸 루프랙 + 4연장 랠리 서치라이트 + A필러 도강 스노클!
+        drawFrustum({
+          bx0: -40, bx1: 14, by0: -16.5, by1: 16.5, z0: 35.5, z1: 38,
+          pal: PAL.blackTrim,
+          partId: 6,
+          shader: (x, y, z, face) => {
+            if (face === '+z' && x > -36 && x < 8 && Math.abs(y) < 13.5) {
+              return { pal: PAL.defSand }; // 원정 장비 수납 플로어
+            }
+            return null;
+          }
+        });
+        [-11, -3.8, 3.8, 11].forEach((ly) => {
+          drawFrustum({ bx0: 13.5, bx1: 16, by0: ly - 2, by1: ly + 2, z0: 37.5, z1: 41, pal: PAL.rallyYellow, partId: 7 });
+        });
+        drawFrustum({ bx0: 14.5, bx1: 17, by0: 17.8, by1: 20.2, z0: 22, z1: 39, pal: PAL.blackTrim, partId: 8 });
+
+        // 울프 스틸 오프로드 타이어 4륜 + 후면 도어 스페어 타이어!
+        drawWheel3D(-26, -16.8, 10.8, 10.8, 6.2, 'defender', 'y');
+        drawWheel3D(28, -16.8, 10.8, 10.8, 6.2, 'defender', 'y');
+        drawWheel3D(-26, 16.8, 10.8, 10.8, 6.2, 'defender', 'y');
+        drawWheel3D(28, 16.8, 10.8, 10.8, 6.2, 'defender', 'y');
+        drawWheel3D(-44.5, 0, 21.5, 9.2, 5.0, 'defender', 'x');
       } else {
-        // --- 기본 1996 지프 체로키 XJ 올리브 오프로더 (2:1 아이소메트릭 3D 투영!) ---
-        // 루프랙 바스켓 + 펠리칸 박스 + 레드 제리캔
-        poly([[44, 28], [116, 20], [138, 29], [66, 38]], '#1c1e22', '#101214');
-        poly([[54, 20], [84, 17], [92, 22], [62, 26]], '#3d4736', '#181c16');
-        poly([[96, 19], [110, 18], [114, 23], [100, 25]], '#9e2e22', '#1c1414');
+        // --- 4. 기본 1996 지프 체로키 XJ 클래식 4x4 오버랜더 ---
+        const wells = [{ x: -24, z: 10.2, r: 11.8 }, { x: 26, z: 10.2, r: 11.8 }];
+        drawFrustum({ bx0: -38, bx1: 39, by0: -14, by1: 14, z0: 7, z1: 11.5, pal: PAL.chassis, partId: 1 });
+        // 전후 블랙 오프로드 스틸 범퍼
+        drawFrustum({ bx0: 40, bx1: 43.5, by0: -18.5, by1: 18.5, z0: 8.5, z1: 13, pal: PAL.blackTrim, partId: 2 });
+        drawFrustum({ bx0: -42.5, bx1: -39, by0: -18.5, by1: 18.5, z0: 9, z1: 13, pal: PAL.blackTrim, partId: 2 });
 
-        // XJ 캐빈 루프 & 측면/전면 유리창
-        poly([[38, 36], [118, 26], [144, 37], [64, 47]], '#5c6e52', '#1a1f18');
-        poly([[68, 49], [94, 46], [94, 60], [68, 63]], winCol, '#181a1d');
-        poly([[98, 45], [124, 42], [124, 56], [98, 59]], winCol, '#181a1d');
-        poly([[124, 38], [144, 37], [152, 52], [128, 55]], winCol, '#181a1d');
+        // 블랙 부시와커 오버펜더 플레어 4개
+        [-24, 26].forEach((wx) => {
+          drawFrustum({ bx0: wx - 11.5, bx1: wx + 11.5, by0: -19.4, by1: 19.4, z0: 11, tx0: wx - 9, tx1: wx + 9, ty0: -18.6, ty1: 18.6, z1: 18.5, pal: PAL.blackTrim, partId: 2, wells });
+        });
 
-        // 올리브 메탈릭 바디 측면 + 보닛 + 7슬롯 전면 그릴!
-        poly([[34, 44], [64, 47], [64, 86], [34, 76]], '#364230', '#161a14');
-        poly([[64, 62], [136, 54], [136, 82], [64, 88]], '#495940', '#161a14');
-        poly([[128, 54], [152, 52], [178, 60], [152, 64]], '#586b4e', '#161a14'); // 보닛 상판
-        poly([[136, 62], [152, 64], [152, 82], [136, 82]], '#495940');
-        poly([[152, 64], [178, 60], [178, 76], [152, 80]], '#222629', '#121416'); // 7슬롯 그릴 & 프론트 범퍼!
-        for (let gx = 157; gx <= 171; gx += 2) {
-          g.fillStyle = '#111315';
-          g.fillRect(gx, 64, 1, 8);
-        }
-        g.fillStyle = '#fff3bf';
-        g.fillRect(153, 66, 4, 4);
-        g.fillRect(173, 63, 4, 4);
-        g.fillStyle = '#e03131';
-        g.fillRect(35, 58, 3, 8);
+        // 포레스트 올리브 각진 XJ 하부 바디 & 보닛 & 7슬롯 전면 그릴!
+        drawFrustum({
+          bx0: -40, bx1: 41, by0: -18, by1: 18, z0: 10.5,
+          tx0: -39.5, tx1: 40, ty0: -17.6, ty1: 17.6, z1: 21.5,
+          pal: PAL.jeepOlive,
+          partId: 3,
+          wells,
+          shader: (x, y, z, face) => {
+            if ((face === '+y' || face === '-y') && z < 13) return { pal: PAL.blackTrim }; // 하단 블랙 가니쉬
+            if (face === '+x') {
+              // 지프 XJ 상징: 사각 헤드라이트 + 코너 앰버 턴시그널 + 중앙 7슬롯 블랙 그릴!!
+              if (z > 15 && z < 19.5 && Math.abs(y) > 10.5 && Math.abs(y) < 15.8) return { pal: PAL.headlight, bias: 0.3 };
+              if (z > 12.8 && z < 15 && Math.abs(y) > 11 && Math.abs(y) < 16) return { pal: PAL.amber, bias: 0.3 };
+              if (Math.abs(y) <= 10.5 && z > 13.5 && z < 19.8) {
+                const slot = Math.round((y + 10.5) * 0.68) % 2 === 0;
+                return { pal: slot ? PAL.chassis : PAL.blackTrim, bias: 0.2 };
+              }
+            }
+            if (face === '-x') {
+              // 후면 XJ 수직 레드/앰버 테일램프!
+              if (Math.abs(y) > 13.2 && Math.abs(y) < 17.2 && z > 13.5 && z < 20.5) {
+                return { pal: z > 18 ? PAL.amber : PAL.taillight, bias: 0.25 };
+              }
+            }
+            return null;
+          }
+        });
 
-        drawIsoWheel(64, 86, 15);
-        drawIsoWheel(140, 80, 15);
+        // XJ 각진 그린하우스 캐빈 (경사진 윈드실드 + 3분할 측면 유리창 + D필러!)
+        drawFrustum({
+          bx0: -39, bx1: 17, by0: -17.5, by1: 17.5, z0: 21.5,
+          tx0: -34, tx1: 8.5, ty0: -15.0, ty1: 15.0, z1: 32,
+          pal: PAL.jeepOlive,
+          partId: 5,
+          shader: (x, y, z, face) => {
+            if (face === '+x' && z > 22.5 && z < 30.8 && Math.abs(y) < 14.0) {
+              return { pal: glassPal, glass: true, bias: 0.2 };
+            }
+            if (face === '-x' && z > 23 && z < 30.5 && Math.abs(y) < 13.0) {
+              return { pal: glassPal, glass: true, bias: 0.15 };
+            }
+            if (face === '+y' || face === '-y') {
+              const w1 = x > -35 && x < -22;
+              const w2 = x > -19 && x < -7;
+              const w3 = x > -4 && x < 10.5;
+              if ((w1 || w2 || w3) && z > 22.5 && z < 30.2) {
+                return { pal: glassPal, glass: true, bias: 0.15 };
+              }
+            }
+            return null;
+          }
+        });
+
+        // 스틸 루프 바스켓 + 올리브 펠리칸 하드케이스 + 레드 스틸 제리캔!
+        drawFrustum({ bx0: -31, bx1: 5, by0: -13.5, by1: 13.5, z0: 32.5, z1: 35, pal: PAL.blackTrim, partId: 6 });
+        drawFrustum({ bx0: -28, bx1: -9, by0: -11, by1: 2, z0: 34, z1: 38.5, pal: PAL.pelican, partId: 7 });
+        drawFrustum({ bx0: -6, bx1: 3, by0: 3.5, by1: 11, z0: 34, z1: 39.5, pal: PAL.redCan, partId: 8 });
+
+        // BFGoodrich 머드테레인 4륜 타이어!
+        drawWheel3D(-24, -16.4, 10.2, 10.2, 6.2, 'alloy', 'y');
+        drawWheel3D(26, -16.4, 10.2, 10.2, 6.2, 'alloy', 'y');
+        drawWheel3D(-24, 16.4, 10.2, 10.2, 6.2, 'alloy', 'y');
+        drawWheel3D(26, 16.4, 10.2, 10.2, 6.2, 'alloy', 'y');
       }
 
+      // ======================================================================
+      // 외곽선 실루엣 AO & 파츠 경계 크리즈 음영 후처리 (디아블로풍 선명한 도트 마감!)
+      // ======================================================================
+      for (let y = 1; y < H - 1; y++) {
+        for (let x = 1; x < W - 1; x++) {
+          const idx = y * W + x;
+          if (partBuf[idx] === 0) {
+            if (partBuf[idx - 1] || partBuf[idx + 1] || partBuf[idx - W] || partBuf[idx + W]) {
+              const p4 = idx << 2;
+              data[p4] = 12;
+              data[p4 + 1] = 14;
+              data[p4 + 2] = 17;
+              data[p4 + 3] = 235;
+            }
+          } else {
+            const zc = zBuf[idx];
+            const dzMax = Math.max(
+              partBuf[idx - 1] ? zc - zBuf[idx - 1] : 0,
+              partBuf[idx - W] ? zc - zBuf[idx - W] : 0
+            );
+            if (dzMax > 6.5) {
+              const p4 = idx << 2;
+              data[p4] = (data[p4] * 0.68) | 0;
+              data[p4 + 1] = (data[p4 + 1] * 0.68) | 0;
+              data[p4 + 2] = (data[p4 + 2] * 0.68) | 0;
+            }
+          }
+        }
+      }
+
+      g.putImageData(img, 0, 0);
       this.vehicleCache.set(key, c);
       return c;
     }
@@ -1237,6 +2195,7 @@
       const inJeep = Boolean(world.state.player.inJeep);
       const bearAlert = world.threat && world.threat.type === 'bear';
       const vehId = world.state.activeVehicle || 'jeep_xj';
+      const vehRot = (((world.state.vehicleRot || 0) % 4) + 4) % 4;
       const vehInfo = window.NojiData.VEHICLES.find((v) => v.id === vehId) || window.NojiData.VEHICLES[0];
 
       ctx.save();
@@ -1244,18 +2203,18 @@
       ctx.imageSmoothingEnabled = false;
 
       const isUnimog = vehId === 'unimog_u5023';
-      drawIsoCastShadow(ctx, isUnimog ? 128 : 98, isUnimog ? 38 : 28, isUnimog ? 46 : 32);
+      drawIsoCastShadow(ctx, isUnimog ? 132 : 102, isUnimog ? 44 : 34, isUnimog ? 42 : 30);
 
       if (bearAlert && !inJeep) {
         const pulse = 0.5 + Math.sin(time * 8) * 0.35;
         ctx.strokeStyle = `rgba(255, 196, 70, ${pulse})`;
         ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.ellipse(0, 8, (isUnimog ? 136 : 108) + Math.sin(time * 8) * 5, 34, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 8, (isUnimog ? 138 : 110) + Math.sin(time * 8) * 5, 36, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      const bmp = this._getVehicleCanvas(vehId, inJeep);
+      const bmp = this._getVehicleCanvas(vehId, inJeep, vehRot);
       const scale = P;
       const dw = Math.round(bmp.width * scale);
       const dh = Math.round(bmp.height * scale);
@@ -1263,22 +2222,25 @@
 
       const og = world.state.ownedGear || {};
       if (og.jeep_awning) {
+        // 차량 주차 회전(vehRot)에 맞춰 자연스럽게 배치되는 ARB 사이드 어닝!
+        const awSide = (vehRot === 1 || vehRot === 3) ? 1 : -1;
         ctx.save();
+        ctx.scale(awSide < 0 ? 1 : -1, 1);
         ctx.fillStyle = 'rgba(128, 114, 88, 0.86)';
         ctx.beginPath();
-        ctx.moveTo(-64, -56); ctx.lineTo(44, -68); ctx.lineTo(72, -26); ctx.lineTo(-42, -14);
+        ctx.moveTo(-64, -56); ctx.lineTo(36, -68); ctx.lineTo(62, -26); ctx.lineTo(-44, -14);
         ctx.closePath();
         ctx.fill();
         ctx.strokeStyle = '#24201a';
         ctx.lineWidth = 1.4;
         ctx.stroke();
         px(ctx, -28, -10, 1.5, 26, '#1a1c1e');
-        px(ctx, 44, -18, 1.5, 28, '#1a1c1e');
+        px(ctx, 36, -18, 1.5, 28, '#1a1c1e');
         ctx.restore();
       }
 
       if (!window.NojiRenderer.zenMode) {
-        const labelY = isUnimog ? -156 : -116;
+        const labelY = isUnimog ? -164 : -124;
         if (inJeep) {
           ctx.font = 'bold 12.5px "Pretendard", sans-serif';
           ctx.fillStyle = '#ffe599';
@@ -1713,22 +2675,48 @@
       px(ctx, -38, 1, 18, 6, '#4a311d');
 
       if (isHeroine) {
+        const dPlayer = Math.hypot(world.state.player.x - npc.x, world.state.player.y - npc.y);
+        const hDir = dPlayer < 160
+          ? world.vecToDir8(world.state.player.x - (npc.x - 42), world.state.player.y - (npc.y + 5))
+          : 2;
         ctx.restore();
-        this.drawSeoyeon(ctx, world, { x: npc.x - 42, y: npc.y + 5, facing: 1, pose: 'sit', vx: 0, vy: 0 }, time);
+        this.drawSeoyeon(ctx, world, { x: npc.x - 42, y: npc.y + 5, facing: 1, dir: hDir, pose: 'sit', vx: 0, vy: 0 }, time);
         return;
       }
 
+      const d = Math.hypot(world.state.player.x - npc.x, world.state.player.y - npc.y);
+      const npcDir = d < 150
+        ? world.vecToDir8(world.state.player.x - (npc.x - 42), world.state.player.y - (npc.y + 4))
+        : 2;
+      const { view: nView, flipX: nFlip } = this._resolveDir8(npcDir, 1);
+
       ctx.save();
       ctx.translate(-42, 4);
-      px(ctx, -5, -13, 10, 6, '#343a40');
-      px(ctx, 3, -6, 7, 4, '#2e2016');
-      px(ctx, -6, -32, 11, 19, info.coatColor);
-      px(ctx, -2, -30, 6, 11, info.coatLight);
-      px(ctx, -3, -41, 7, 8, '#d4a988');
-      px(ctx, -4, -44, 9, 3, info.hatColor);
+      ctx.scale(nFlip, 1);
+      if (nView === 'S') {
+        px(ctx, -5, -13, 4, 9, '#343a40');
+        px(ctx, 1, -13, 4, 9, '#2b3035');
+        px(ctx, -5, -4, 4, 4, '#2e2016');
+        px(ctx, 1, -4, 4, 4, '#2e2016');
+        px(ctx, -6, -32, 12, 19, info.coatColor);
+        px(ctx, -3, -30, 6, 12, info.coatLight);
+        px(ctx, -3, -41, 7, 8, '#d4a988');
+        px(ctx, -2, -38, 1, 2, '#18151c');
+        px(ctx, 2, -38, 1, 2, '#18151c');
+      } else if (nView === 'N' || nView === 'NE') {
+        px(ctx, -6, -32, 12, 19, info.coatColor);
+        px(ctx, -3, -41, 7, 8, '#2b211a');
+      } else {
+        px(ctx, -5, -13, 10, 6, '#343a40');
+        px(ctx, 3, -6, 7, 4, '#2e2016');
+        px(ctx, -6, -32, 11, 19, info.coatColor);
+        px(ctx, -2, -30, 6, 11, info.coatLight);
+        px(ctx, -3, -41, 7, 8, '#d4a988');
+        px(ctx, 2, -38, 1, 2, '#18151c');
+      }
+      px(ctx, -5, -44, 10, 3, info.hatColor);
       ctx.restore();
 
-      const d = Math.hypot(world.state.player.x - npc.x, world.state.player.y - npc.y);
       if (d < 320 && !window.NojiRenderer.zenMode) {
         ctx.font = 'bold 12px "Pretendard", sans-serif';
         ctx.fillStyle = '#e6d5b8';
@@ -1824,6 +2812,8 @@
       const isSleep = dog.pose === 'sleep';
       const isWalk = !isSleep && Math.hypot(dog.vx || 0, dog.vy || 0) > 4;
       const hop = isWalk ? Math.abs(Math.sin(time * 13)) * 1.8 : 0;
+      const { view, flipX } = this._resolveDir8(dog.dir, dog.facing || 1);
+      const wag = Math.round(Math.sin(time * 14) * 1.6);
 
       ctx.save();
       ctx.translate(Math.round(dog.x), Math.round(dog.y));
@@ -1831,22 +2821,47 @@
       drawIsoCastShadow(ctx, 11, 4.5, 8);
 
       ctx.save();
-      ctx.scale(dog.facing || 1, 1);
+      ctx.scale(flipX, 1);
       if (isSleep) {
         px(ctx, -8, -7, 16, 8, '#9e642b');
         px(ctx, -6, -8, 11, 5, '#b87838');
       } else {
         const oy = -Math.round(hop);
         const st = isWalk ? Math.round(Math.sin(time * 13) * 2.5) : 0;
-        px(ctx, -10, -14 + oy, 4, 5, '#9e642b');
-        px(ctx, -6 + st, -6 + oy, 2, 6, '#875320');
-        px(ctx, 5 - st, -6 + oy, 2, 6, '#875320');
-        px(ctx, -7, -13 + oy, 15, 8, '#b87838');
-        px(ctx, 3, -11 + oy, 5, 5, '#dfd3c0');
-        if (!isStray) px(ctx, 2, -13 + oy, 4, 2, '#a82828');
-        px(ctx, 4, -19 + oy, 8, 7, '#b87838');
-        px(ctx, 4, -22 + oy, 2, 3, '#875320');
-        px(ctx, 8, -22 + oy, 2, 3, '#875320');
+        if (view === 'S') {
+          // 정면 초코: 두 눈·까만 코·빨간 스카프·앞발 보행!
+          px(ctx, -5, -6 + oy + st * 0.4, 3, 6, '#875320');
+          px(ctx, 2, -6 + oy - st * 0.4, 3, 6, '#875320');
+          px(ctx, -6, -14 + oy, 12, 9, '#b87838');
+          px(ctx, -4, -12 + oy, 8, 6, '#dfd3c0');
+          if (!isStray) px(ctx, -4, -14 + oy, 8, 2, '#a82828');
+          px(ctx, -5, -20 + oy, 10, 7, '#b87838');
+          px(ctx, -6, -22 + oy, 3, 3, '#875320');
+          px(ctx, 3, -22 + oy, 3, 3, '#875320');
+          px(ctx, -3, -17 + oy, 1, 2, '#18151c');
+          px(ctx, 2, -17 + oy, 1, 2, '#18151c');
+          px(ctx, -1, -15 + oy, 2, 2, '#18151c');
+        } else if (view === 'N' || view === 'NE') {
+          // 뒷모습 초코: 복슬복슬 살랑이는 꼬리 & 뒷귀!
+          px(ctx, -5, -6 + oy - st * 0.4, 3, 6, '#875320');
+          px(ctx, 2, -6 + oy + st * 0.4, 3, 6, '#875320');
+          px(ctx, -6, -14 + oy, 12, 9, '#9e642b');
+          px(ctx, -4, -20 + oy, 8, 7, '#9e642b');
+          px(ctx, -5, -22 + oy, 2, 3, '#6e4218');
+          px(ctx, 3, -22 + oy, 2, 3, '#6e4218');
+          px(ctx, -2 + wag, -16 + oy, 4, 6, '#cfa063'); // 살랑거리는 복슬 꼬리!
+        } else {
+          px(ctx, -10, -14 + oy + wag * 0.4, 4, 5, '#9e642b');
+          px(ctx, -6 + st, -6 + oy, 2, 6, '#875320');
+          px(ctx, 5 - st, -6 + oy, 2, 6, '#875320');
+          px(ctx, -7, -13 + oy, 15, 8, '#b87838');
+          px(ctx, 3, -11 + oy, 5, 5, '#dfd3c0');
+          if (!isStray) px(ctx, 2, -13 + oy, 4, 2, '#a82828');
+          px(ctx, 4, -19 + oy, 8, 7, '#b87838');
+          px(ctx, 4, -22 + oy, 2, 3, '#875320');
+          px(ctx, 8, -22 + oy, 2, 3, '#875320');
+          px(ctx, 8, -17 + oy, 1, 2, '#18151c');
+        }
       }
       ctx.restore();
 

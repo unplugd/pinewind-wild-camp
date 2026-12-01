@@ -198,10 +198,11 @@
     <button id="btn-mute" class="btn-small" style="width:100%;margin-top:6px;">🔊 전체 소리 켜짐</button>
   </aside>
 
-  <!-- 장비 배치 모드 안내 배너 -->
+  <!-- 장비 배치 모드 안내 배너 (상·하·좌·우 4방향 회전 버튼 포함!) -->
   <div id="placement-banner" class="hidden">
-    <span>📍 설치할 위치를 클릭하세요 (우클릭 또는 ESC로 취소)</span>
-    <button id="btn-cancel-place" class="btn-small">취소</button>
+    <span id="placement-dir-label">📍 설치 위치를 선택하세요 (방향: ⬇ 남쪽(하))</span>
+    <button id="btn-rotate-place" class="btn-small btn-warm" type="button">🔄 방향 회전 [R]</button>
+    <button id="btn-cancel-place" class="btn-small" type="button">취소</button>
   </div>
 
   <!-- 토스트 메시지 -->

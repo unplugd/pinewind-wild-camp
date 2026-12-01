@@ -30,6 +30,17 @@
     return Math.max(min, Math.min(max, v));
   }
 
+  // 8방향 캐릭터 각도 매핑: 0=S(남/정면), 1=SE, 2=E(동/우), 3=NE, 4=N(북/뒷모습), 5=NW, 6=W(서/좌), 7=SW
+  function vecToDir8(dx, dy) {
+    if (Math.hypot(dx, dy) < 0.001) return 0;
+    const ang = Math.atan2(dy, dx);
+    const norm = (((Math.PI * 0.5 - ang) / (Math.PI * 0.25)) % 8 + 8) % 8;
+    return Math.round(norm) % 8;
+  }
+
+  const ROT_LABELS = ['⬇ 남쪽(하)', '➡ 동쪽(우)', '⬆ 북쪽(상)', '⬅ 서쪽(좌)'];
+  const VEH_ROT_LABELS = ['↘ 남동향(우하)', '↙ 남서향(좌하)', '↖ 북서향(후면뷰)', '↗ 북동향(후면뷰)'];
+
   class NojiWorld {
     constructor() {
       this.width = WORLD_W;
@@ -223,6 +234,7 @@
         // 엔드컨텐츠 #3: 오프로드 드림카 & 유니모그 차고 + 실내 차박 모듈
         ownedVehicles,
         activeVehicle: 'jeep_xj',
+        vehicleRot: 0,
         interiorModules: {},
 
         // 아이소메트릭 박지 기본 레이아웃 (힐레베르그 알락2 + 피코그릴398 + 헬리녹스 체어원)
@@ -230,7 +242,7 @@
           hongcheon_river: [
             { uid: 'init_tent', gearId: 'alpine_tent', x: CAMP_CENTER.x + 15, y: CAMP_CENTER.y - 95, rot: 0, skinId: 'sand_tan' },
             { uid: 'init_fire', gearId: 'solo_firepit', x: CAMP_CENTER.x + 55, y: CAMP_CENTER.y + 38, rot: 0, fuel: 62, lit: true, flameType: 'warm' },
-            { uid: 'init_chair', gearId: 'low_chair', x: CAMP_CENTER.x - 45, y: CAMP_CENTER.y + 32, rot: 0 }
+            { uid: 'init_chair', gearId: 'low_chair', x: CAMP_CENTER.x - 45, y: CAMP_CENTER.y + 32, rot: 1 }
           ]
         },
 
@@ -264,6 +276,7 @@
           targetX: null,
           targetY: null,
           facing: 1,
+          dir: 0,
           pose: 'stand',
           seatedUid: null,
           holding: 'mug',
@@ -359,6 +372,8 @@
           this.state.player = Object.assign(def.player, parsed.player || {});
           this.state.player.pose = 'stand';
           this.state.player.inJeep = false;
+          this.state.player.dir = typeof this.state.player.dir === 'number' ? ((this.state.player.dir % 8) + 8) % 8 : 0;
+          this.state.vehicleRot = typeof parsed.vehicleRot === 'number' ? ((parsed.vehicleRot % 4) + 4) % 4 : 0;
           this.state.player.hp = clamp(this.state.player.hp ?? 100, 35, 100);
           this.state.player.flashlightBattery = clamp(this.state.player.flashlightBattery ?? 100, 0, 100);
           this.state.player.targetX = null;
@@ -651,6 +666,8 @@
           vx: 0,
           vy: 0,
           facing: -1,
+          dir: 7,
+          seatedUid: null,
           pose: 'stand',
           aiTimer: 2.0
         };
@@ -665,6 +682,7 @@
           vx: 0,
           vy: 0,
           facing: -1,
+          dir: 0,
           aiTimer: 1.5
         };
       } else {
@@ -678,6 +696,7 @@
           vx: 0,
           vy: 0,
           facing: 1,
+          dir: 1,
           pose: 'stand',
           aiTimer: 1.8
         };
@@ -1199,31 +1218,38 @@
           if (freeChair && Math.random() < 0.65) {
             const d = dist(sy.x, sy.y, freeChair.x, freeChair.y);
             if (d < 16) {
+              const rot = (((freeChair.rot || 0) % 4) + 4) % 4;
               sy.x = freeChair.x;
-              sy.y = freeChair.y + 4;
+              sy.y = freeChair.y + (rot === 2 ? -2 : 4);
               sy.vx = 0;
               sy.vy = 0;
               sy.pose = 'sit';
-              const fire = this.getPlacedGearList().find((f) => this.getGearInfo(f.gearId)?.category === 'fire');
-              sy.facing = fire && fire.x < sy.x ? -1 : 1;
+              sy.seatedUid = freeChair.uid;
+              sy.dir = (rot * 2) % 8;
+              sy.facing = rot === 3 ? -1 : 1;
             } else {
               sy.pose = 'stand';
+              sy.seatedUid = null;
               sy.vx = ((freeChair.x - sy.x) / d) * 115;
               sy.vy = ((freeChair.y - sy.y) / d) * 115;
+              sy.dir = vecToDir8(sy.vx, sy.vy);
               sy.facing = sy.vx >= 0 ? 1 : -1;
             }
           } else {
             sy.pose = 'stand';
+            sy.seatedUid = null;
             const targetX = CAMP_CENTER.x + (Math.random() * 180 - 60);
             const targetY = CAMP_CENTER.y + (Math.random() * 110 - 20);
             const d = dist(sy.x, sy.y, targetX, targetY);
             if (d > 24 && Math.random() < 0.55) {
               sy.vx = ((targetX - sy.x) / d) * 95;
               sy.vy = ((targetY - sy.y) / d) * 95;
+              sy.dir = vecToDir8(sy.vx, sy.vy);
               sy.facing = sy.vx >= 0 ? 1 : -1;
             } else {
               sy.vx = 0;
               sy.vy = 0;
+              sy.dir = vecToDir8(p.x - sy.x, p.y - sy.y);
               sy.facing = p.x >= sy.x ? 1 : -1;
             }
           }
@@ -1250,17 +1276,20 @@
         if (dDad > 175) {
           ch.vx = ((p.x - ch.x) / dDad) * 165;
           ch.vy = ((p.y - ch.y) / dDad) * 165;
+          ch.dir = vecToDir8(ch.vx, ch.vy);
           ch.facing = ch.vx >= 0 ? 1 : -1;
         } else if (ch.aiTimer <= 0) {
           ch.aiTimer = 2.2 + Math.random() * 2.5;
           if (Math.random() < 0.5) {
             ch.vx = 0;
             ch.vy = 0;
+            ch.dir = vecToDir8(p.x - ch.x, p.y - ch.y);
             ch.facing = p.x >= ch.x ? 1 : -1;
           } else {
             const ang = Math.random() * Math.PI * 2;
             ch.vx = Math.cos(ang) * 75;
             ch.vy = Math.sin(ang) * 75;
+            ch.dir = vecToDir8(ch.vx, ch.vy);
             ch.facing = ch.vx >= 0 ? 1 : -1;
           }
         }
@@ -1288,12 +1317,14 @@
           dg.pose = 'walk';
           dg.vx = ((p.x - 36 - dg.x) / dOwner) * 195;
           dg.vy = ((p.y + 22 - dg.y) / dOwner) * 195;
+          dg.dir = vecToDir8(dg.vx, dg.vy);
           dg.facing = dg.vx >= 0 ? 1 : -1;
         } else if (this.timers.dogSniff <= 0 && this.treasureSpot && this.treasureSpot.active && !this.treasureSpot.uncovered) {
           this.timers.dogSniff = 28 + Math.random() * 14;
           const dxT = this.treasureSpot.x - dg.x;
           const dyT = this.treasureSpot.y - dg.y;
           const dT = Math.hypot(dxT, dyT);
+          dg.dir = vecToDir8(dxT, dyT);
           dg.facing = dxT >= 0 ? 1 : -1;
           if (dT < 170) {
             this.treasureSpot.uncovered = true;
@@ -1303,6 +1334,7 @@
           } else {
             dg.vx = (dxT / dT) * 125;
             dg.vy = (dyT / dT) * 125;
+            dg.dir = vecToDir8(dg.vx, dg.vy);
             dg.aiTimer = 2.2;
             window.NojiAudio.playSfx('dogBark');
             const dirStr = `${dyT < -80 ? '북' : (dyT > 80 ? '남' : '')}${dxT < -80 ? '서' : (dxT > 80 ? '동' : '')}` || '근처';
@@ -1319,12 +1351,14 @@
             dg.vx = 0;
             dg.vy = 0;
             dg.pose = 'stand';
+            dg.dir = vecToDir8(p.x - dg.x, p.y - dg.y);
             dg.facing = p.x >= dg.x ? 1 : -1;
           } else {
             dg.pose = 'walk';
             const ang = Math.random() * Math.PI * 2;
             dg.vx = Math.cos(ang) * 90;
             dg.vy = Math.sin(ang) * 90;
+            dg.dir = vecToDir8(dg.vx, dg.vy);
             dg.facing = dg.vx >= 0 ? 1 : -1;
           }
         }
@@ -1477,11 +1511,17 @@
     interactHeroine() {
       const p = this.state.player;
       if (this.seoyeonEntity) {
+        p.dir = vecToDir8(this.seoyeonEntity.x - p.x, this.seoyeonEntity.y - p.y);
         p.facing = this.seoyeonEntity.x >= p.x ? 1 : -1;
+        if (this.seoyeonEntity.pose !== 'sit') {
+          this.seoyeonEntity.dir = vecToDir8(p.x - this.seoyeonEntity.x, p.y - this.seoyeonEntity.y);
+          this.seoyeonEntity.facing = p.x >= this.seoyeonEntity.x ? 1 : -1;
+        }
       } else if (this.npcVisit && this.npcVisit.isHeroine) {
         p.x = this.npcVisit.x + 48;
         p.y = this.npcVisit.y + 6;
         p.facing = -1;
+        p.dir = 6;
         p.pose = 'sit';
       }
       if (this.onOpenHeroine) this.onOpenHeroine();
@@ -1674,6 +1714,7 @@
       p.x = this.npcVisit.x + 54;
       p.y = this.npcVisit.y + 8;
       p.facing = -1;
+      p.dir = 6;
       p.pose = 'sit';
       if (this.onOpenNPC) this.onOpenNPC(this.npcVisit);
     }
@@ -1933,6 +1974,7 @@
 
       if (!this.threat || !this.threat.active) return false;
       const th = this.threat;
+      p.dir = vecToDir8(th.x - p.x, th.y - p.y);
       p.facing = th.x >= p.x ? 1 : -1;
 
       const d = dist(p.x, p.y, th.x, th.y);
@@ -2436,7 +2478,7 @@
         if (!window.NojiInput?.mouseMovedRecently) {
           p.aimAngle = Math.atan2(my, mx);
         }
-        this._tryMovePlayer(p.x + (mx / len) * speed * dt, p.y + (my / len) * speed * dt, mx);
+        this._tryMovePlayer(p.x + (mx / len) * speed * dt, p.y + (my / len) * speed * dt, mx, my);
       } else if (p.targetX !== null && p.targetY !== null) {
         const d = dist(p.x, p.y, p.targetX, p.targetY);
         if (d < 12) {
@@ -2454,7 +2496,7 @@
           if (!window.NojiInput?.mouseMovedRecently) {
             p.aimAngle = Math.atan2(dy, dx);
           }
-          const moved = this._tryMovePlayer(p.x + dx * speed * dt, p.y + dy * speed * dt, dx);
+          const moved = this._tryMovePlayer(p.x + dx * speed * dt, p.y + dy * speed * dt, dx, dy);
           if (!moved) {
             p.targetX = null;
             p.targetY = null;
@@ -2464,6 +2506,10 @@
         }
       } else {
         if (p.pose === 'walk') p.pose = 'stand';
+        if (p.flashlightOn && p.pose === 'stand') {
+          p.dir = vecToDir8(Math.cos(p.aimAngle || 0), Math.sin(p.aimAngle || 0));
+          p.facing = Math.cos(p.aimAngle || 0) >= 0 ? 1 : -1;
+        }
         if (p.autoCozy && !this.threat) this._updateAutoCozyAI(dt);
       }
 
@@ -2479,8 +2525,11 @@
       }
     }
 
-    _tryMovePlayer(nx, ny, dirX) {
+    _tryMovePlayer(nx, ny, dirX, dirY = 0) {
       const p = this.state.player;
+      if (Math.hypot(dirX, dirY) > 0.05) {
+        p.dir = vecToDir8(dirX, dirY);
+      }
       if (dirX < -0.05) p.facing = -1;
       if (dirX > 0.05) p.facing = 1;
 
@@ -2815,6 +2864,7 @@
       this.chopTask.targetTree = tree;
       this.chopTask.progress = 0;
       this.state.player.pose = 'chop';
+      this.state.player.dir = vecToDir8(tree.x - this.state.player.x, tree.y - this.state.player.y);
       this.state.player.facing = tree.x >= this.state.player.x ? 1 : -1;
       window.NojiAudio.playSfx('chop');
     }
@@ -2962,10 +3012,11 @@
       if (!placed) return;
       const gInfo = this.getGearInfo(placed.gearId);
       const p = this.state.player;
+      const rot = (((placed.rot || 0) % 4) + 4) % 4;
       p.x = placed.x;
-      p.y = placed.y + 4;
-      const fire = this.getPlacedGearList().find((f) => this.getGearInfo(f.gearId)?.category === 'fire');
-      if (fire) p.facing = fire.x >= p.x ? 1 : -1;
+      p.y = placed.y + (rot === 2 ? -2 : 4);
+      p.dir = (rot * 2) % 8;
+      p.facing = rot === 3 ? -1 : 1;
       p.pose = 'sit';
       p.holding = 'mug';
       p.seatedUid = uid;
@@ -3169,6 +3220,7 @@
       }
 
       p.pose = 'fish';
+      p.dir = vecToDir8(bestX - p.x, bestY - p.y);
       p.facing = bestX >= p.x ? 1 : -1;
       const hasProRod = Boolean(this.state.ownedGear.pro_rod);
       const fishLv = this.getMasteryLevel('fishing');
@@ -3458,6 +3510,94 @@
       return true;
     }
 
+    getRotLabel(rot) {
+      return ROT_LABELS[(((rot || 0) % 4) + 4) % 4];
+    }
+
+    getVehicleRotLabel(rot) {
+      return VEH_ROT_LABELS[(((rot ?? this.state.vehicleRot ?? 0) % 4) + 4) % 4];
+    }
+
+    vecToDir8(dx, dy) {
+      return vecToDir8(dx, dy);
+    }
+
+    rotatePlacement(delta = 1) {
+      if (!this.placement.active) return 0;
+      this.placement.rot = (((this.placement.rot || 0) + delta) % 4 + 4) % 4;
+      window.NojiAudio.playSfx('pickup');
+      const label = this.getRotLabel(this.placement.rot);
+      this.spawnFloatingText(this.placement.x, this.placement.y - 54, `🔄 배치 방향: ${label}`, '#ffe066');
+      return this.placement.rot;
+    }
+
+    rotatePlacedGear(uid) {
+      const placed = this.getPlacedGearList().find((g) => g.uid === uid);
+      if (!placed) return false;
+      const info = this.getGearInfo(placed.gearId);
+      placed.rot = (((placed.rot || 0) + 1) % 4 + 4) % 4;
+
+      // 의자에 주인공 또는 서연이가 앉아 있는 경우 착석 방향과 레이어 즉시 동기화!
+      const p = this.state.player;
+      if (p.pose === 'sit' && p.seatedUid === uid) {
+        p.dir = (placed.rot * 2) % 8;
+        p.facing = placed.rot === 3 ? -1 : 1;
+        p.y = placed.y + (placed.rot === 2 ? -2 : 4);
+      }
+      if (this.seoyeonEntity && this.seoyeonEntity.pose === 'sit' && this.seoyeonEntity.seatedUid === uid) {
+        this.seoyeonEntity.dir = (placed.rot * 2) % 8;
+        this.seoyeonEntity.facing = placed.rot === 3 ? -1 : 1;
+        this.seoyeonEntity.y = placed.y + (placed.rot === 2 ? -2 : 4);
+      }
+
+      window.NojiAudio.playSfx('place');
+      const label = this.getRotLabel(placed.rot);
+      const shortName = info ? info.name.split('(')[0].trim() : '장비';
+      this.spawnFloatingText(placed.x, placed.y - 52, `🔄 ${shortName}: ${label}`, '#ffe066');
+      this.notify(`🔄 [${shortName}] 방향을 [${label}](으)로 회전했습니다!`);
+      this.save();
+      return true;
+    }
+
+    rotateVehicle() {
+      this.state.vehicleRot = (((this.state.vehicleRot || 0) + 1) % 4 + 4) % 4;
+      const vInfo = this.getActiveVehicleInfo();
+      const label = this.getVehicleRotLabel(this.state.vehicleRot);
+      window.NojiAudio.playSfx('carLock');
+      if (this.jeep) {
+        this.spawnFloatingText(this.jeep.x, this.jeep.y - 108, `🔄 주차 방향: ${label}`, '#ffe066');
+      }
+      this.notify(`🚙 [${vInfo.name.split('(')[0].trim()}] 주차 방향을 [${label}](으)로 변경했습니다!`);
+      this.save();
+      return this.state.vehicleRot;
+    }
+
+    rotateNearestObject() {
+      if (this.placement.active) {
+        this.rotatePlacement(1);
+        return true;
+      }
+      const p = this.state.player;
+      let closest = null;
+      let minD = 120;
+      this.getPlacedGearList().forEach((g) => {
+        const d = dist(p.x, p.y, g.x, g.y);
+        if (d < minD) {
+          minD = d;
+          closest = g;
+        }
+      });
+      if (closest) {
+        return this.rotatePlacedGear(closest.uid);
+      }
+      if (this.jeep && dist(p.x, p.y, this.jeep.x, this.jeep.y) < 165) {
+        this.rotateVehicle();
+        return true;
+      }
+      this.notify('🔄 설치된 기구나 차량 가까이에서 [R] 키(또는 [⛺ 기어·차고] 회전 버튼)를 누르면 상·하·좌·우로 회전합니다!');
+      return false;
+    }
+
     startPlacement(gearId) {
       const g = this.getGearInfo(gearId);
       if (!g || !g.placeable) return false;
@@ -3485,7 +3625,8 @@
       if (this.getWaterFactor(x, y) > -0.06) return false;
       if (dist(x, y, this.jeep.x, this.jeep.y) < 125) return false;
 
-      if (g.category !== 'tarp') {
+      const isOverheadTarp = g.id === 'hexa_tarp' || g.id === 'recta_tarp';
+      if (!isOverheadTarp) {
         for (const r of this.rocks) {
           if (dist(x, y, r.x, r.y) < r.r + g.radius * 0.55) return false;
         }
@@ -3494,7 +3635,8 @@
         }
         for (const pg of this.getPlacedGearList()) {
           const pInfo = this.getGearInfo(pg.gearId);
-          if (pInfo && pInfo.category !== 'tarp') {
+          const pgOverhead = pInfo && (pInfo.id === 'hexa_tarp' || pInfo.id === 'recta_tarp');
+          if (pInfo && !pgOverhead) {
             if (dist(x, y, pg.x, pg.y) < (pInfo.radius + g.radius) * 0.52) return false;
           }
         }
@@ -3515,7 +3657,7 @@
         gearId,
         x,
         y,
-        rot
+        rot: (((rot || 0) % 4) + 4) % 4
       };
       if (gInfo.category === 'shelter') {
         entry.skinId = this.state.activeTentSkin || 'sand_tan';
@@ -3528,7 +3670,7 @@
       this.getPlacedGearList().push(entry);
       this.placement.active = false;
       window.NojiAudio.playSfx('place');
-      this.spawnFloatingText(x, y - 48, `${gInfo.icon} ${gInfo.name.split('(')[0].trim()} 피칭!`, '#d7f7b5');
+      this.spawnFloatingText(x, y - 48, `${gInfo.icon} ${gInfo.name.split('(')[0].trim()} 피칭! (${this.getRotLabel(entry.rot)})`, '#d7f7b5');
       return true;
     }
 
@@ -3542,6 +3684,10 @@
       if (this.state.player.seatedUid === uid) {
         this.state.player.pose = 'stand';
         this.state.player.seatedUid = null;
+      }
+      if (this.seoyeonEntity && this.seoyeonEntity.seatedUid === uid) {
+        this.seoyeonEntity.pose = 'stand';
+        this.seoyeonEntity.seatedUid = null;
       }
       window.NojiAudio.playSfx('pickup');
       this.notify(`🎒 [${info ? info.name : '장비'}]을(를) 접어 수납했습니다.`);
@@ -3581,9 +3727,9 @@
         if (tarpId) autoLayout.push({ uid: 'auto_tarp_' + Date.now(), gearId: tarpId, x: CAMP_CENTER.x + 25, y: CAMP_CENTER.y - 10, rot: 0 });
         if (tentId) autoLayout.push({ uid: 'auto_tent_' + Date.now(), gearId: tentId, x: CAMP_CENTER.x + 10, y: CAMP_CENTER.y - 98, rot: 0, skinId: this.state.activeTentSkin });
         if (fireId) autoLayout.push({ uid: 'auto_fire_' + Date.now(), gearId: fireId, x: CAMP_CENTER.x + 55, y: CAMP_CENTER.y + 38, rot: 0, fuel: 58, lit: true, flameType: 'warm' });
-        if (chairIds[0]) autoLayout.push({ uid: 'auto_chair1_' + Date.now(), gearId: chairIds[0], x: CAMP_CENTER.x - 45, y: CAMP_CENTER.y + 32, rot: 0 });
+        if (chairIds[0]) autoLayout.push({ uid: 'auto_chair1_' + Date.now(), gearId: chairIds[0], x: CAMP_CENTER.x - 45, y: CAMP_CENTER.y + 32, rot: 1 });
         if (chairIds[1] && (this.state.family.companionActive || this.state.family.married)) {
-          autoLayout.push({ uid: 'auto_chair2_' + Date.now(), gearId: chairIds[1], x: CAMP_CENTER.x + 140, y: CAMP_CENTER.y + 32, rot: 0 });
+          autoLayout.push({ uid: 'auto_chair2_' + Date.now(), gearId: chairIds[1], x: CAMP_CENTER.x + 140, y: CAMP_CENTER.y + 32, rot: 3 });
         }
         this.state.spotLayouts[spotId] = autoLayout;
       }

@@ -490,7 +490,7 @@
         ctx.stroke();
       }
 
-      // 0.75배 주인공의 시마노 낚싯대 끝단과 정확히 이어지는 낚싯줄 & 도트 찌
+      // 8방향 주인공의 시마노 낚싯대 끝단과 정확히 이어지는 낚싯줄 & 도트 찌
       if (world.fishing.active) {
         const p = world.state.player;
         const bx = world.fishing.bobberX;
@@ -499,8 +499,10 @@
         ctx.strokeStyle = 'rgba(240, 248, 255, 0.75)';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        const rodTipX = p.x + p.facing * 50;
-        const rodTipY = p.y - 84;
+        const pd = (((Math.round(p.dir ?? 0) % 8) + 8) % 8);
+        const rodFlip = pd >= 5 ? -1 : 1;
+        const rodTipX = (pd === 0 || pd === 4) ? p.x + 16 : p.x + rodFlip * 50;
+        const rodTipY = pd === 4 ? p.y - 96 : (pd === 0 ? p.y - 72 : p.y - 84);
         ctx.moveTo(rodTipX, rodTipY);
         ctx.quadraticCurveTo((rodTipX + bx) * 0.5, Math.min(rodTipY, by) + 28, bx, by);
         ctx.stroke();
@@ -548,10 +550,13 @@
 
       world.getPlacedGearList().forEach((g) => {
         const info = world.getGearInfo(g.gearId);
-        if (!info || info.category !== 'tarp') return;
+        if (!info || (info.id !== 'hexa_tarp' && info.id !== 'recta_tarp')) return;
+        const rot = (((g.rot || 0) % 4) + 4) % 4;
         ctx.fillStyle = 'rgba(12, 18, 14, 0.22)';
         ctx.beginPath();
-        ctx.ellipse(g.x, g.y + 14, info.coverRadius * 0.88, info.coverRadius * 0.50, 0, 0, Math.PI * 2);
+        const rx = (rot === 1 || rot === 3) ? info.coverRadius * 0.62 : info.coverRadius * 0.88;
+        const ry = (rot === 1 || rot === 3) ? info.coverRadius * 0.68 : info.coverRadius * 0.50;
+        ctx.ellipse(g.x, g.y + 14, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
       });
 
@@ -609,7 +614,7 @@
       world.getPlacedGearList().forEach((g) => {
         const info = world.getGearInfo(g.gearId);
         if (!info) return;
-        if (info.category === 'tarp') {
+        if (info.id === 'hexa_tarp' || info.id === 'recta_tarp') {
           list.push({ y: g.y + 62, draw: () => this._drawRealTarp(ctx, world, g, info) });
         } else {
           list.push({ y: g.y, draw: () => sprites.drawPlacedGear(ctx, world, g, info, this.time) });
@@ -698,59 +703,88 @@
       }
     }
 
-    _drawRealTarp(ctx, world, g, info) {
+    _drawRealTarp(ctx, world, g, info, previewAlpha = null) {
       const p = world.state.player;
       const under = Math.hypot(p.x - g.x, p.y - g.y) < info.coverRadius * 0.9;
-      const alpha = under ? 0.38 : 0.90;
+      const alpha = previewAlpha !== null ? previewAlpha : (under ? 0.38 : 0.90);
+      const rot = (((g.rot || 0) % 4) + 4) % 4;
       const w = info.id === 'recta_tarp' ? 286 : 238;
       const roofY = -126;
+      const poleCol = info.id === 'recta_tarp' ? '#6e5233' : '#9c2626';
 
       ctx.save();
       ctx.translate(Math.round(g.x), Math.round(g.y));
 
-      // 아이소메트릭 다이아몬드 가이라인 & 단조 펙
-      ctx.strokeStyle = 'rgba(205, 62, 50, 0.72)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.52, roofY + 26); ctx.lineTo(-w * 0.66, 20);
-      ctx.moveTo(w * 0.52, roofY + 26); ctx.lineTo(w * 0.66, 20);
-      ctx.moveTo(0, roofY - 12); ctx.lineTo(0, 26);
-      ctx.stroke();
+      if (rot === 0 || rot === 2) {
+        ctx.strokeStyle = 'rgba(205, 62, 50, 0.72)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.52, roofY + 26); ctx.lineTo(-w * 0.66, 20);
+        ctx.moveTo(w * 0.52, roofY + 26); ctx.lineTo(w * 0.66, 20);
+        ctx.moveTo(0, roofY - 12); ctx.lineTo(0, 26);
+        ctx.stroke();
 
-      const poleCol = info.id === 'recta_tarp' ? '#6e5233' : '#9c2626';
-      ctx.fillStyle = poleCol;
-      ctx.fillRect(Math.round(-w * 0.48), roofY + 14, 4, -roofY);
-      ctx.fillRect(Math.round(w * 0.48 - 4), roofY + 14, 4, -roofY);
+        ctx.fillStyle = poleCol;
+        ctx.fillRect(Math.round(-w * 0.48), roofY + 14, 4, -roofY);
+        ctx.fillRect(Math.round(w * 0.48 - 4), roofY + 14, 4, -roofY);
 
-      ctx.globalAlpha = alpha;
-      // 좌측 밝은 경사면 vs 우측 그늘 경사면 (2:1 아이소메트릭 지붕)
-      ctx.fillStyle = info.color;
-      ctx.beginPath();
-      ctx.moveTo(0, roofY - 14);
-      ctx.lineTo(-w * 0.56, roofY + 30);
-      ctx.lineTo(0, roofY + 72);
-      ctx.lineTo(w * 0.56, roofY + 30);
-      ctx.closePath();
-      ctx.fill();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        ctx.moveTo(0, roofY - (rot === 2 ? 22 : 14));
+        ctx.lineTo(-w * 0.56, roofY + 30);
+        ctx.lineTo(0, roofY + (rot === 2 ? 66 : 74));
+        ctx.lineTo(w * 0.56, roofY + 30);
+        ctx.closePath();
+        ctx.fill();
 
-      // 우측 슬로프 그림자 패스
-      ctx.fillStyle = 'rgba(10, 12, 14, 0.24)';
-      ctx.beginPath();
-      ctx.moveTo(0, roofY - 14);
-      ctx.lineTo(0, roofY + 72);
-      ctx.lineTo(w * 0.56, roofY + 30);
-      ctx.closePath();
-      ctx.fill();
+        ctx.fillStyle = 'rgba(10, 12, 14, 0.24)';
+        ctx.beginPath();
+        ctx.moveTo(0, roofY - (rot === 2 ? 22 : 14));
+        ctx.lineTo(0, roofY + (rot === 2 ? 66 : 74));
+        ctx.lineTo(w * 0.56, roofY + 30);
+        ctx.closePath();
+        ctx.fill();
 
-      ctx.strokeStyle = 'rgba(18, 18, 16, 0.48)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.56, roofY + 30);
-      ctx.lineTo(0, roofY - 14);
-      ctx.lineTo(w * 0.56, roofY + 30);
-      ctx.lineTo(0, roofY + 72);
-      ctx.closePath();
-      ctx.stroke();
+        ctx.strokeStyle = 'rgba(18, 18, 16, 0.48)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        // 동/서 회전(rot=1, 3): 남-북 리지라인 폴대 + 좌우 날개 슬로프 피칭!
+        const s = rot === 1 ? 1 : -1;
+        ctx.strokeStyle = 'rgba(205, 62, 50, 0.72)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.44, roofY + 38); ctx.lineTo(-w * 0.56, 22);
+        ctx.moveTo(w * 0.44, roofY + 38); ctx.lineTo(w * 0.56, 22);
+        ctx.stroke();
+
+        ctx.fillStyle = poleCol;
+        ctx.fillRect(-6 * s, roofY - 12, 4, -roofY + 2);
+        ctx.fillRect(4 * s, roofY + 58, 4, -roofY - 38);
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        ctx.moveTo(-6 * s, roofY - 22);
+        ctx.lineTo(-w * 0.44, roofY + 36);
+        ctx.lineTo(6 * s, roofY + 76);
+        ctx.lineTo(w * 0.44, roofY + 24);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(10, 12, 14, 0.26)';
+        ctx.beginPath();
+        ctx.moveTo(-6 * s, roofY - 22);
+        ctx.lineTo(6 * s, roofY + 76);
+        ctx.lineTo(w * 0.44, roofY + 24);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(18, 18, 16, 0.48)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -788,12 +822,14 @@
       const info = world.getGearInfo(pl.gearId);
       if (!info) return;
       const valid = world.canPlaceGearAt(pl.gearId, pl.x, pl.y);
+      const rot = (((pl.rot || 0) % 4) + 4) % 4;
+      const isOverheadTarp = info.id === 'hexa_tarp' || info.id === 'recta_tarp';
 
       ctx.save();
       ctx.translate(Math.round(pl.x), Math.round(pl.y));
 
       // 디아블로 2:1 아이소메트릭 마름모 배치 격자 렌더링!
-      const r = info.category === 'tarp' ? info.coverRadius * 0.85 : info.radius + 14;
+      const r = isOverheadTarp ? info.coverRadius * 0.85 : info.radius + 14;
       const isoW = r * 1.15;
       const isoH = r * 0.58;
 
@@ -821,14 +857,48 @@
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = '28px sans-serif';
+      // 상·하·좌·우 정면 방향 화살표 마커 표시
+      const dirOffsets = [[0, isoH + 14], [isoW + 14, 4], [0, -isoH - 8], [-isoW - 14, 4]];
+      const dirArrows = ['⬇', '➡', '⬆', '⬅'];
+      const [ax, ay] = dirOffsets[rot];
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = '#ffe066';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(info.icon, 0, -14);
+      ctx.fillText(dirArrows[rot], ax, ay);
+      ctx.restore();
 
+      // 실제 회전된 기구 도트 스프라이트 실시간 프리뷰!
+      ctx.save();
+      ctx.globalAlpha = valid ? 0.84 : 0.48;
+      const previewEntry = {
+        uid: '__preview__',
+        gearId: pl.gearId,
+        x: pl.x,
+        y: pl.y,
+        rot,
+        skinId: world.state.activeTentSkin || 'sand_tan',
+        lit: info.category === 'fire',
+        fuel: 45,
+        flameType: 'warm'
+      };
+      if (isOverheadTarp) {
+        this._drawRealTarp(ctx, world, previewEntry, info, valid ? 0.65 : 0.35);
+      } else if (window.NojiSprites) {
+        window.NojiSprites.drawPlacedGear(ctx, world, previewEntry, info, this.time);
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(Math.round(pl.x), Math.round(pl.y));
       ctx.font = 'bold 13px "Pretendard", sans-serif';
-      ctx.fillStyle = '#fff3d6';
-      ctx.fillText(valid ? '아이소메트릭 피칭 위치 확정 (터치/클릭)' : '설치 불가 지형', 0, -40);
+      ctx.fillStyle = valid ? '#fff3d6' : '#ffa8a8';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        valid ? `설치 확정 (클릭/터치) · 방향: ${world.getRotLabel(rot)} [R 회전]` : '⚠️ 설치 불가 지형',
+        0,
+        info.category === 'shelter' ? -136 : -54
+      );
       ctx.restore();
     }
 
@@ -857,8 +927,10 @@
         if (!info) return;
         if (info.category === 'fire' && g.lit && Math.random() < dt * 11) {
           const isStove = info.id === 'wood_stove';
+          const rot = (((g.rot || 0) % 4) + 4) % 4;
+          const stovePipeX = rot === 0 ? 13 : (rot === 2 ? -13 : (rot === 1 ? -10 : 10));
           this.particles.push({
-            x: g.x + (isStove ? 14 : (Math.random() * 16 - 8)),
+            x: g.x + (isStove ? stovePipeX : (Math.random() * 16 - 8)),
             y: g.y + (isStove ? -125 : -26),
             vx: (Math.random() - 0.35) * 18,
             vy: -30 - Math.random() * 22,
@@ -1055,22 +1127,31 @@
       const warmGlows = [];
       const hasTacLight = Boolean(world.state.ownedGear.tactical_flashlight);
 
+      const vehRot = (((world.state.vehicleRot || 0) % 4) + 4) % 4;
+      const vehFrontVecs = [
+        { fx: 68, fy: 26, ang: 0.44, tx: -68, ty: -30 },
+        { fx: -68, fy: 26, ang: Math.PI - 0.44, tx: 68, ty: -30 },
+        { fx: -68, fy: -30, ang: -Math.PI + 0.44, tx: 68, ty: 26 },
+        { fx: 68, fy: -30, ang: -0.44, tx: -68, ty: 26 }
+      ];
+      const vf = vehFrontVecs[vehRot];
+
       if (p.inJeep && world.jeep) {
         punchLight(world.jeep.x, world.jeep.y - 22, 145, 0.94);
-        punchCone(world.jeep.x + 88, world.jeep.y - 18, 0.05, 560, 0.48, 0.99);
+        punchCone(world.jeep.x + vf.fx, world.jeep.y - 16 + vf.fy, vf.ang, 560, 0.48, 0.99);
         warmGlows.push({ x: world.jeep.x, y: world.jeep.y - 22, r: 115, col: '255, 215, 130', a: 0.22 });
       } else if (p.flashlightOn && (p.flashlightBattery || 0) > 0) {
         const beamRange = hasTacLight ? 600 : 420;
         const spread = hasTacLight ? 0.54 : 0.42;
         punchLight(p.x, p.y - 38, 52, 0.78);
-        punchCone(p.x + p.facing * 16, p.y - 46, p.aimAngle || 0, beamRange, spread, 0.99);
+        punchCone(p.x + Math.cos(p.aimAngle || 0) * 14, p.y - 46 + Math.sin(p.aimAngle || 0) * 8, p.aimAngle || 0, beamRange, spread, 0.99);
       } else {
         punchLight(p.x, p.y - 28, 34, 0.24);
       }
 
       if (world.jeep && !p.inJeep) {
-        punchLight(world.jeep.x - 92, world.jeep.y - 20, 48, 0.50);
-        warmGlows.push({ x: world.jeep.x - 92, y: world.jeep.y - 20, r: 38, col: '255, 110, 55', a: 0.24 });
+        punchLight(world.jeep.x + vf.tx, world.jeep.y - 18 + vf.ty, 48, 0.50);
+        warmGlows.push({ x: world.jeep.x + vf.tx, y: world.jeep.y - 18 + vf.ty, r: 38, col: '255, 110, 55', a: 0.24 });
         if (world.state.ownedGear.jeep_awning) {
           punchLight(world.jeep.x - 12, world.jeep.y - 24, 215, 0.94);
           warmGlows.push({ x: world.jeep.x - 12, y: world.jeep.y - 24, r: 175, col: '255, 215, 130', a: 0.22 });

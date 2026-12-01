@@ -137,6 +137,13 @@
         return;
       }
 
+      if (e.code === 'KeyR') {
+        audio.init();
+        world.rotateNearestObject();
+        ui.updateHUD();
+        return;
+      }
+
       if (e.code === 'KeyG') {
         audio.init();
         world.strumCampGuitar();
@@ -193,7 +200,8 @@
         const dy = pt.y - (p.y - 42);
         if (Math.hypot(dx, dy) > 10) {
           p.aimAngle = Math.atan2(dy, dx);
-          if (p.flashlightOn && p.pose === 'stand') {
+          if ((p.flashlightOn || world.placement.active) && p.pose === 'stand') {
+            p.dir = world.vecToDir8(dx, dy);
             p.facing = dx >= 0 ? 1 : -1;
           }
         }
@@ -340,7 +348,7 @@
       // 10) 실존 설치 기어 클릭
       const gearHit = world.getPlacedGearList().find((g) => {
         const info = world.getGearInfo(g.gearId);
-        if (!info || info.category === 'tarp') return false;
+        if (!info || info.id === 'hexa_tarp' || info.id === 'recta_tarp') return false;
         return Math.hypot(g.x - wx, (g.y - 18) - wy) < Math.max(36, info.radius + 10);
       });
       if (gearHit) {
@@ -531,10 +539,10 @@
       const gearList = world.getPlacedGearList();
       const hit = gearList.find((g) => {
         const info = world.getGearInfo(g.gearId);
-        return info && info.category !== 'tarp' && Math.hypot(g.x - pt.x, (g.y - 18) - pt.y) < 48;
+        return info && info.id !== 'hexa_tarp' && info.id !== 'recta_tarp' && Math.hypot(g.x - pt.x, (g.y - 18) - pt.y) < 48;
       }) || gearList.find((g) => {
         const info = world.getGearInfo(g.gearId);
-        return info && info.category === 'tarp' && Math.hypot(g.x - pt.x, g.y - pt.y) < 78;
+        return info && (info.id === 'hexa_tarp' || info.id === 'recta_tarp') && Math.hypot(g.x - pt.x, g.y - pt.y) < 78;
       });
       if (hit) {
         world.removePlacedGear(hit.uid);
@@ -543,7 +551,15 @@
     });
 
     window.addEventListener('wheel', (e) => {
-      if (e.ctrlKey) e.preventDefault();
+      if (e.ctrlKey) {
+        e.preventDefault();
+        return;
+      }
+      if (world.placement.active && !ui.activeModal) {
+        e.preventDefault();
+        world.rotatePlacement(e.deltaY > 0 ? 1 : -1);
+        ui.updateHUD();
+      }
     }, { passive: false });
   }
 

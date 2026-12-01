@@ -210,6 +210,12 @@
         muteBtn.textContent = muted ? '🔇 음소거 해제' : '🔊 전체 소리 켜짐';
       });
 
+      document.getElementById('btn-rotate-place')?.addEventListener('click', () => {
+        this.audio.init();
+        this.world.rotatePlacement(1);
+        this.updateHUD();
+      });
+
       document.getElementById('btn-cancel-place')?.addEventListener('click', () => {
         this.world.placement.active = false;
         this.updateHUD();
@@ -551,6 +557,13 @@
       }
 
       document.getElementById('placement-banner')?.classList.toggle('hidden', !this.world.placement.active);
+      if (this.world.placement.active) {
+        const dirEl = document.getElementById('placement-dir-label');
+        const gInfo = this.world.getGearInfo(this.world.placement.gearId);
+        const gShort = gInfo ? gInfo.name.split('(')[0].trim() : '장비';
+        const txt = `📍 [${gShort}] 설치 위치 터치/클릭 · 방향: ${this.world.getRotLabel(this.world.placement.rot)}`;
+        if (dirEl && dirEl.textContent !== txt) dirEl.textContent = txt;
+      }
 
       const threatBanner = document.getElementById('threat-banner');
       const threatText = document.getElementById('threat-banner-text');
@@ -1549,14 +1562,18 @@
             }).join('')}
           </div>
 
-          <h4 class="sub-heading">📦 현재 노지에 설치된 장비 (${placedList.length}개)</h4>
+          <h4 class="sub-heading">📦 현재 노지에 설치된 장비 (${placedList.length}개 · 상·하·좌·우 4방향 회전 가능!)</h4>
           <div class="pantry-grid">
             ${placedList.map((pg) => {
               const info = this.world.getGearInfo(pg.gearId);
+              const rotTxt = this.world.getRotLabel(pg.rot || 0);
               return `
                 <div class="pantry-card">
-                  <span>${info?.icon || '⛺'} ${escHtml(info?.name.split('(')[0].trim() || pg.gearId)}</span>
-                  <button class="btn-small" data-remove-gear="${pg.uid}">회수</button>
+                  <span>${info?.icon || '⛺'} <strong>${escHtml(info?.name.split('(')[0].trim() || pg.gearId)}</strong> <span class="badge-qty">${escHtml(rotTxt)}</span></span>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn-small btn-warm" data-rotate-gear="${pg.uid}" title="상·하·좌·우 방향 회전 (단축키 R)">🔄 회전</button>
+                    <button class="btn-small" data-remove-gear="${pg.uid}">회수</button>
+                  </div>
                 </div>
               `;
             }).join('') || '<p class="empty-hint">현재 설치된 장비가 없습니다.</p>'}
@@ -1568,6 +1585,16 @@
             const gid = btn.getAttribute('data-start-place');
             if (this.world.startPlacement(gid)) {
               this.closeModal();
+              this.updateHUD();
+            }
+          });
+        });
+
+        content.querySelectorAll('[data-rotate-gear]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const uid = btn.getAttribute('data-rotate-gear');
+            if (this.world.rotatePlacedGear(uid)) {
+              this.renderModalContent();
               this.updateHUD();
             }
           });
@@ -1709,13 +1736,16 @@
             캠퍼밴·디펜더·유니모그를 출고해 탑승하면 실시간 비·눈·별빛이 흐르는 <strong>[실내 원목 차박 라운지 뷰]</strong>로 들어갈 수 있으며, 6종의 하이엔드 실내 모듈을 직접 시공할 수 있습니다!
           </p>
 
-          ${activeVeh.hasInterior ? `
-            <div style="margin-bottom:12px;">
-              <button class="btn-primary-large" id="btn-enter-cabin-now">
-                🚪 현재 출동 중인 [${escHtml(activeVeh.name)}] 실내 차박 라운지로 즉시 입장하기!
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            ${activeVeh.hasInterior ? `
+              <button class="btn-primary-large" id="btn-enter-cabin-now" style="flex:2;min-width:220px;">
+                🚪 [${escHtml(activeVeh.name.split('(')[0].trim())}] 실내 차박 라운지 입장
               </button>
-            </div>
-          ` : ''}
+            ` : ''}
+            <button class="btn-small btn-warm" id="btn-rotate-vehicle" style="flex:1;min-width:190px;padding:10px 14px;">
+              🔄 차량 주차 방향 회전 (${escHtml(this.world.getVehicleRotLabel())})
+            </button>
+          </div>
 
           <div class="card-list">
             ${(window.NojiData.VEHICLES || []).map((v) => {
@@ -1780,6 +1810,12 @@
         content.querySelector('#btn-enter-cabin-now')?.addEventListener('click', () => {
           this.closeModal();
           this.world.enterCamperInterior();
+          this.updateHUD();
+        });
+
+        content.querySelector('#btn-rotate-vehicle')?.addEventListener('click', () => {
+          this.world.rotateVehicle();
+          this.renderModalContent();
           this.updateHUD();
         });
 

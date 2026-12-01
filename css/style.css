@@ -531,14 +531,17 @@ canvas, img {
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;
+  max-width: calc(100vw - 24px);
   background: rgba(34, 52, 38, 0.94);
   border: 1px solid rgba(139, 201, 138, 0.6);
-  border-radius: 99px;
-  padding: 8px 18px;
+  border-radius: 18px;
+  padding: 8px 16px;
   font-size: 13px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
 }
 
